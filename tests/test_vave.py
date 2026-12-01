@@ -3,12 +3,29 @@ from datetime import UTC, datetime
 from decimal import Decimal
 
 import httpx
+import pytest
 
 from app.config import Settings
-from app.sources.vave import VaveSource, parse_platform_event
+from app.sources.vave import MARKETS, VaveSource, parse_platform_event, validate_market_definitions
 
 
 NOW = datetime(2026, 12, 1, 15, 0, tzinfo=UTC)
+AUTHORITATIVE_MARKETS = [
+    {"i": 621, "n": "1x2"}, {"i": 545, "n": "Double chance"},
+    {"i": 289, "n": "Total"}, {"i": 1286, "n": "Asian total"},
+    {"i": 1090, "n": "Asian Total"}, {"i": 557, "n": "Handicap"},
+    {"i": 1091, "n": "Asian Handicap"}, {"i": 868, "n": "Draw no bet"},
+    {"i": 503, "n": "Odd/even"}, {"i": 589, "n": "Both teams to score"},
+]
+AUTHORITATIVE_OUTCOMES = [
+    {"i": 1, "n": "{$competitor1}"}, {"i": 2, "n": "draw"}, {"i": 3, "n": "{$competitor2}"},
+    {"i": 4, "n": "{$competitor1}"}, {"i": 5, "n": "{$competitor2}"},
+    {"i": 9, "n": "{$competitor1} or draw"}, {"i": 10, "n": "{$competitor1} or {$competitor2}"},
+    {"i": 11, "n": "draw or {$competitor2}"}, {"i": 12, "n": "over {total}"},
+    {"i": 13, "n": "under {total}"}, {"i": 70, "n": "odd"}, {"i": 72, "n": "even"},
+    {"i": 74, "n": "yes"}, {"i": 76, "n": "no"},
+    {"i": 1714, "n": "{$competitor1} ({+hcp})"}, {"i": 1715, "n": "{$competitor2} ({-hcp})"},
+]
 
 
 def fixture():
@@ -73,6 +90,8 @@ def test_vave_maps_only_complete_verified_markets():
     }
     total = next(q for q in quotes if q.market == "totals")
     handicap = next(q for q in quotes if q.market == "asian_handicap" and q.outcome == "home")
+    assert next(q for q in quotes if q.market == "btts" and q.outcome == "yes").odds == Decimal("1.54")
+    assert next(q for q in quotes if q.market == "odd_even" and q.outcome == "odd").odds == Decimal("1.9")
     assert total.line == Decimal("2.75")
     assert handicap.line == Decimal("-0.75")
     assert all(q.sport == "football" and q.starts_at.isoformat() == "2026-12-01T20:00:00+00:00" for q in quotes)
@@ -100,6 +119,10 @@ def test_vave_fetch_uses_public_json_and_full_board_batches():
         if request.url.host == "vave.com":
             return httpx.Response(200, text="User-agent: *\nAllow: *\nDisallow: /admin/\n")
         assert request.url.host == "platform.vave.com"
+        if request.url.path.endswith("/get-all-markets/en"):
+            return httpx.Response(200, json={"data": {"items": AUTHORITATIVE_MARKETS}})
+        if request.url.path.endswith("/get-all-outcomes/en"):
+            return httpx.Response(200, json={"data": {"items": AUTHORITATIVE_OUTCOMES}})
         assert request.url.params["sportId_eq"] == "1"
         assert request.url.params["status_in"] == "0"
         return httpx.Response(200, json={"status": "ok", "data": {"items": [event], "relations": relations}})
@@ -120,7 +143,7 @@ def test_vave_fetch_uses_public_json_and_full_board_batches():
 
     asyncio.run(run())
     assert calls[0] == "https://vave.com/robots.txt"
-    assert calls[1].startswith("https://platform.vave.com/api/event/list?")
+    assert calls[-1].startswith("https://platform.vave.com/api/event/list?")
 
 
 def test_additional_platform_book_has_its_own_event_detail_url():
@@ -155,3 +178,16 @@ def test_additional_collectors_register_independently(tmp_path):
     assert all(source.stream_autostart for source in app.state.service.sources.values())
     assert app.state.service.sources["slotsgem"].bookmaker == "SlotsGem"
     assert app.state.service.sources["dragonslots"].bookmaker == "DragonSlots"
+
+
+def test_softlabs_btts_and_odd_even_match_authoritative_descriptions():
+    validate_market_definitions(AUTHORITATIVE_MARKETS, AUTHORITATIVE_OUTCOMES)
+    assert MARKETS[503] == ("odd_even", {70: "odd", 72: "even"}, None)
+    assert MARKETS[589] == ("btts", {74: "yes", 76: "no"}, None)
+
+
+def test_softlabs_definition_mismatch_fails_closed():
+    invalid = [dict(item) for item in AUTHORITATIVE_MARKETS]
+    next(item for item in invalid if item["i"] == 503)["n"] = "Both teams to score"
+    with pytest.raises(RuntimeError, match="market 503"):
+        validate_market_definitions(invalid, AUTHORITATIVE_OUTCOMES)

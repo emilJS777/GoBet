@@ -25,8 +25,8 @@ MARKETS = {
     557: ("asian_handicap", {1714: "home", 1715: "away"}, "hcp"),
     1091: ("asian_handicap", {1714: "home", 1715: "away"}, "hcp"),
     868: ("draw_no_bet", {4: "home", 5: "away"}, None),
-    503: ("btts", {70: "yes", 72: "no"}, None),
-    589: ("odd_even", {74: "odd", 76: "even"}, None),
+    503: ("odd_even", {70: "odd", 72: "even"}, None),
+    589: ("btts", {74: "yes", 76: "no"}, None),
 }
 
 
@@ -135,6 +135,47 @@ def parse_platform_event(
     return result
 
 
+EXPECTED_MARKET_NAMES = {
+    621: "1x2",
+    545: "double chance",
+    289: "total",
+    1286: "asian total",
+    1090: "asian total",
+    557: "handicap",
+    1091: "asian handicap",
+    868: "draw no bet",
+    503: "odd/even",
+    589: "both teams to score",
+}
+EXPECTED_OUTCOME_NAMES = {
+    1: "{$competitor1}", 2: "draw", 3: "{$competitor2}",
+    4: "{$competitor1}", 5: "{$competitor2}",
+    9: "{$competitor1} or draw",
+    10: "{$competitor1} or {$competitor2}",
+    11: "draw or {$competitor2}",
+    12: "over {total}", 13: "under {total}",
+    70: "odd", 72: "even", 74: "yes", 76: "no",
+    1714: "{$competitor1} ({+hcp})", 1715: "{$competitor2} ({-hcp})",
+}
+
+
+def validate_market_definitions(market_items: list[dict], outcome_items: list[dict]) -> None:
+    """Fail closed if provider IDs do not mean exactly what the parser expects."""
+    markets = {int(item["i"]): str(item["n"]).casefold() for item in market_items}
+    outcomes = {int(item["i"]): str(item["n"]).casefold() for item in outcome_items}
+    errors = []
+    for identifier, expected in EXPECTED_MARKET_NAMES.items():
+        actual = markets.get(identifier)
+        if actual != expected:
+            errors.append(f"market {identifier}: expected {expected!r}, got {actual!r}")
+    for identifier, expected in EXPECTED_OUTCOME_NAMES.items():
+        actual = outcomes.get(identifier)
+        if actual != expected.casefold():
+            errors.append(f"outcome {identifier}: expected {expected!r}, got {actual!r}")
+    if errors:
+        raise RuntimeError("Softlabs definition mismatch: " + "; ".join(errors))
+
+
 class VaveSource:
     name = "vave"
     bookmaker = "Vave"
@@ -157,6 +198,7 @@ class VaveSource:
         self._active_boards: set[Board] = set()
         self._poll_lock = asyncio.Lock()
         self._robots_checked = False
+        self._definitions_verified = False
 
     async def _check_robots(self, client: httpx.AsyncClient) -> None:
         if self._robots_checked:
@@ -169,6 +211,39 @@ class VaveSource:
         if not parser.can_fetch("GoBetCollector", self.page_url):
             raise RuntimeError("Vave robots.txt disallows prematch collection")
         self._robots_checked = True
+
+
+    async def _ensure_definitions(self, client: httpx.AsyncClient) -> None:
+        if self._definitions_verified:
+            return
+        base = f"https://platform.{self.domain}/api/market-descriptions"
+        try:
+            market_response, outcome_response = await asyncio.gather(
+                client.get(f"{base}/get-all-markets/en", params={"s": 1, "vm": 0, "_trlang": "en"}),
+                client.get(f"{base}/get-all-outcomes/en", params={"s": 1, "_trlang": "en"}),
+            )
+            market_response.raise_for_status()
+            outcome_response.raise_for_status()
+        except httpx.HTTPStatusError as error:
+            raise RuntimeError(f"{self.bookmaker} definitions returned HTTP {error.response.status_code}") from None
+        except httpx.RequestError as error:
+            raise RuntimeError(f"{self.bookmaker} definitions network error: {type(error).__name__}") from None
+        if len(market_response.content) > 8_000_000 or len(outcome_response.content) > 8_000_000:
+            raise RuntimeError(f"{self.bookmaker} definitions exceed 8 MB")
+        try:
+            market_payload = market_response.json()
+            outcome_payload = outcome_response.json()
+            market_items = market_payload["data"]["items"]
+            outcome_items = outcome_payload["data"]["items"]
+            if not isinstance(market_items, list) or not isinstance(outcome_items, list):
+                raise TypeError
+        except (ValueError, KeyError, TypeError):
+            raise RuntimeError(f"{self.bookmaker} returned invalid market definitions") from None
+        validate_market_definitions(market_items, outcome_items)
+        if self.raw_repository is not None:
+            self.raw_repository.save_raw_snapshot(self.name, "definitions:markets", market_payload)
+            self.raw_repository.save_raw_snapshot(self.name, "definitions:outcomes", outcome_payload)
+        self._definitions_verified = True
 
     async def fetch_batches(self):
         async with self._poll_lock:
@@ -195,6 +270,7 @@ class VaveSource:
                 headers={"User-Agent": "GoBetCollector/1.0", "Accept": "application/json"},
             ) as client:
                 await self._check_robots(client)
+                await self._ensure_definitions(client)
                 try:
                     response = await client.get(self.api_url, params=params)
                     response.raise_for_status()

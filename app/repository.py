@@ -65,6 +65,20 @@ class QuoteRepository:
                 );
                 """
             )
+            version = connection.execute("PRAGMA user_version").fetchone()[0]
+            if version < 1:
+                # Softlabs 503 is Odd/Even and 589 is BTTS. Older releases swapped
+                # these two markets, so those persisted rows cannot be trusted.
+                connection.execute(
+                    """
+                    DELETE FROM quotes
+                    WHERE source IN (
+                        'vave', 'ivibet', 'national-casino', 'bizzo',
+                        'hellspin', 'slotsgem', 'dragonslots'
+                    ) AND market IN ('btts', 'odd_even')
+                    """
+                )
+                connection.execute("PRAGMA user_version = 1")
 
     @staticmethod
     def _values(quote: Quote) -> tuple[str, ...]:

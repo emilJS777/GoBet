@@ -191,7 +191,7 @@ These are real production responses without an aggregator key. Sources are enabl
 
 - Семь отдельных bookmaker sources используют публичный `https://platform.<brand>/api/event/list` с `sportId_eq=1`, `status_in=0` и `relations=odds,league,competitors`.
 - Это общий технологический протокол платформы, **не платный агрегатор GoBet**. Каждый бренд имеет свой endpoint, worker, bookmaker label, event board и raw snapshot. White-label бренды могут давать одинаковые цены; это не утверждение о независимом формировании линии.
-- Проверенные numeric market IDs: 1X2 `621`, Double Chance `545`, totals `289/1286/1090`, Asian handicap `557/1091`, Draw No Bet `868`, BTTS `503`, Odd/Even `589`. Набор outcomes обязан быть полным и active; остальные рынки пропускаются.
+- Проверенные numeric market IDs: 1X2 `621`, Double Chance `545`, totals `289/1286/1090`, Asian handicap `557/1091`, Draw No Bet `868`, Odd/Even `503`, BTTS `589`. Набор outcomes обязан быть полным и active; остальные рынки пропускаются. Перед первым запросом событий каждый collector сверяет market/outcome IDs с `market-descriptions/get-all-markets` и `get-all-outcomes`; несоответствие останавливает источник, а не искажает котировки.
 - Время API интерпретируется как UTC, prices уже decimal. Response limit — 8 MB, default — 10 events на источник каждые 30 секунд.
 - Во время проверки каждый endpoint вернул реальные production events/quotes. Ivibet, например, дал Coventry home `2.49`, тогда как Vave — `2.44`.
 
