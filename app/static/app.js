@@ -105,7 +105,9 @@ function opportunityParams() {
   return params;
 }
 function updateStatus() {
-  const mode = state.health?.live_sources_enabled ? "Live + демо" : "Демо";
+  const hasLive = state.health?.live_sources_enabled;
+  const hasDemo = state.health?.demo_enabled;
+  const mode = hasLive ? (hasDemo ? "Live + демо" : "Live") : (hasDemo ? "Демо" : "Нет данных");
   byId("systemStatus").innerHTML = `<span class="status-dot"></span>${state.streamConnected ? "Realtime" : "Polling"} · ${mode}`;
 }
 function updateHealth(health) {
