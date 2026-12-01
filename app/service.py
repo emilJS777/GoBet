@@ -296,18 +296,29 @@ class ScannerService:
 
     def sources_status(self) -> list[dict]:
         states = self.repository.source_states()
-        return [
-            {
+        quote_counts: dict[str, int] = {}
+        for quote in self.index.all_quotes():
+            quote_counts[quote.source] = quote_counts.get(quote.source, 0) + 1
+        result = []
+        for name, source in self.sources.items():
+            worker = self._stream_states.get(name, {"state": "idle", "last_batch_at": None, "error": None})
+            state = states.get(name, {"status": "never_run", "finished_at": None, "quote_count": 0, "error": None}).copy()
+            state["quote_count"] = quote_counts.get(name, 0)
+            if worker.get("last_batch_at"):
+                state["finished_at"] = worker["last_batch_at"]
+                if worker.get("state") == "running":
+                    state["status"] = "ok"
+                    state["error"] = None
+            result.append({
                 "name": name,
                 "kind": "demo" if source.is_demo else "live",
                 "enabled": True,
                 "streaming": getattr(source, "stream_autostart", False),
                 "stream_supported": hasattr(source, "stream_batches"),
-                "worker": self._stream_states.get(name, {"state": "idle", "last_batch_at": None, "error": None}),
-                **states.get(name, {"status": "never_run", "finished_at": None, "quote_count": 0, "error": None}),
-            }
-            for name, source in self.sources.items()
-        ]
+                "worker": worker,
+                **state,
+            })
+        return result
 
     def health(self) -> dict:
         return {

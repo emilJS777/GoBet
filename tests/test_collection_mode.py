@@ -8,6 +8,8 @@ import pytest
 from app.config import Settings
 from app.main import create_app
 from app.repository import QuoteRepository
+from app.service import ScannerService
+from app.sources.demo import DemoSource
 from app.sources.concurrency import as_completed_bounded
 from app.sources.generic_json import GenericCollectorConfig, GenericJsonSource, load_generic_sources
 
@@ -131,3 +133,18 @@ def test_master_switch_controls_cloudbet_autostart(tmp_path):
         cloudbet_api_key="test", autonomous_collection_enabled=False,
     ))
     assert disabled.state.service.sources["cloudbet"].stream_autostart is False
+
+
+def test_streaming_source_status_uses_actual_quotes_and_current_worker(tmp_path):
+    repository = QuoteRepository(str(tmp_path / "status.db"))
+    service = ScannerService(repository, [DemoSource()])
+    asyncio.run(service.refresh("demo"))
+    repository.record_source_error("demo", "previous stream error")
+    service._stream_states["demo"] = {
+        "state": "running", "last_batch_at": "2026-12-01T15:16:54+00:00", "error": None,
+    }
+    status = service.sources_status()[0]
+    assert status["status"] == "ok"
+    assert status["quote_count"] == len(service.index.all_quotes()) > 0
+    assert status["finished_at"] == "2026-12-01T15:16:54+00:00"
+    assert status["error"] is None
