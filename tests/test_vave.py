@@ -1,0 +1,119 @@
+import asyncio
+from datetime import UTC, datetime
+from decimal import Decimal
+
+import httpx
+
+from app.config import Settings
+from app.sources.vave import VaveSource, parse_platform_event
+
+
+NOW = datetime(2026, 12, 1, 15, 0, tzinfo=UTC)
+
+
+def fixture():
+    event = {
+        "id": 12468547,
+        "competitor1Id": 292072,
+        "competitor2Id": 288858,
+        "leagueId": 1067901,
+        "time": "2026-12-01 20:00:00",
+    }
+    relations = {
+        "competitors": [
+            {"id": 292072, "name": "Coventry City"},
+            {"id": 288858, "name": "Ipswich Town"},
+        ],
+        "league": [{"id": 1067901, "name": "England. Premier League"}],
+        "odds": {"12468547": [
+            {"id": 621, "status": 1, "specifiers": None, "outcomes": [
+                {"id": 1, "active": 1, "odds": 2.44},
+                {"id": 2, "active": 1, "odds": 3.46},
+                {"id": 3, "active": 1, "odds": 2.78},
+            ]},
+            {"id": 545, "status": 1, "specifiers": None, "outcomes": [
+                {"id": 9, "active": 1, "odds": 1.42},
+                {"id": 10, "active": 1, "odds": 1.3},
+                {"id": 11, "active": 1, "odds": 1.54},
+            ]},
+            {"id": 1286, "status": 1, "specifiers": "total=2.75", "outcomes": [
+                {"id": 12, "active": 1, "odds": 1.94},
+                {"id": 13, "active": 1, "odds": 1.84},
+            ]},
+            {"id": 557, "status": 1, "specifiers": "hcp=-0.75", "outcomes": [
+                {"id": 1714, "active": 1, "odds": 2.04},
+                {"id": 1715, "active": 1, "odds": 1.75},
+            ]},
+            {"id": 503, "status": 1, "specifiers": None, "outcomes": [
+                {"id": 70, "active": 1, "odds": 1.9},
+                {"id": 72, "active": 1, "odds": 1.84},
+            ]},
+            {"id": 589, "status": 1, "specifiers": None, "outcomes": [
+                {"id": 74, "active": 1, "odds": 1.54},
+                {"id": 76, "active": 1, "odds": 2.38},
+            ]},
+            {"id": 467, "status": 1, "specifiers": None, "outcomes": [
+                {"id": 3735, "active": 1, "odds": 4.2},
+            ]},
+        ]},
+    }
+    return event, relations
+
+
+def test_vave_maps_only_complete_verified_markets():
+    event, relations = fixture()
+    quotes = parse_platform_event(event, relations, NOW)
+    assert len(quotes) == 14
+    assert {(q.market, q.outcome) for q in quotes} >= {
+        ("h2h", "home"), ("h2h", "draw"), ("h2h", "away"),
+        ("double_chance", "home_or_draw"), ("totals", "over"),
+        ("asian_handicap", "away"), ("btts", "yes"), ("odd_even", "even"),
+    }
+    total = next(q for q in quotes if q.market == "totals")
+    handicap = next(q for q in quotes if q.market == "asian_handicap" and q.outcome == "home")
+    assert total.line == Decimal("2.75")
+    assert handicap.line == Decimal("-0.75")
+    assert all(q.sport == "football" and q.starts_at.isoformat() == "2026-12-01T20:00:00+00:00" for q in quotes)
+
+
+def test_vave_skips_inactive_incomplete_and_malformed_lines():
+    event, relations = fixture()
+    markets = relations["odds"]["12468547"]
+    markets[0]["outcomes"][1]["active"] = 0
+    markets[2]["specifiers"] = "total=unknown"
+    markets[3]["outcomes"] = markets[3]["outcomes"][:1]
+    quotes = parse_platform_event(event, relations, NOW)
+    assert {q.market for q in quotes} == {"double_chance", "btts", "odd_even"}
+    assert len(quotes) == 7
+
+
+def test_vave_fetch_uses_public_json_and_full_board_batches():
+    event, relations = fixture()
+    calls = []
+
+    def handler(request):
+        calls.append(str(request.url))
+        if request.url.host == "vave.com":
+            return httpx.Response(200, text="User-agent: *\nAllow: *\nDisallow: /admin/\n")
+        assert request.url.host == "platform.vave.com"
+        assert request.url.params["sportId_eq"] == "1"
+        assert request.url.params["status_in"] == "0"
+        return httpx.Response(200, json={"status": "ok", "data": {"items": [event], "relations": relations}})
+
+    class Raw:
+        def __init__(self): self.saved = None
+        def save_raw_snapshot(self, source, endpoint, payload): self.saved = (source, endpoint, payload)
+
+    async def run():
+        raw = Raw()
+        source = VaveSource(Settings(vave_enabled=True), transport=httpx.MockTransport(handler), raw_repository=raw)
+        batches = [batch async for batch in source.fetch_batches()]
+        assert len(batches) == 1
+        assert len(batches[0].quotes) == 14
+        assert batches[0].replace_boards is True
+        assert raw.saved[0:2] == ("vave", "event/list:football")
+        assert raw.saved[2]["data"]["items"][0]["id"] == 12468547
+
+    asyncio.run(run())
+    assert calls[0] == "https://vave.com/robots.txt"
+    assert calls[1].startswith("https://platform.vave.com/api/event/list?")

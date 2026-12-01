@@ -97,7 +97,7 @@ Cloudbet и Stake скачивают competitions/fixtures параллельн�
 
 ## Public sources without an aggregator key
 
-Реализованы production collectors для **Cloudbet, BC.Game, Smarkets, Matchbook, Betsson и Shuffle**, а также Roobet/Betby при доступности feed. Все они работают напрямую, без `ODDS_API_IO_KEY` и без Chromium. Настройки находятся в `.env.example` и в `docs/direct-collectors.md`.
+Реализованы production collectors для **Cloudbet, BC.Game, Smarkets, Matchbook, Betsson, Shuffle, Vave, Ivibet, National Casino, Bizzo Casino и HellSpin**, а также Roobet/Betby при доступности feed. Последние пять брендов используют общий публичный platform protocol, но имеют отдельные endpoints/workers/bookmaker boards; совпадение white-label цен возможно. Все работают напрямую, без `ODDS_API_IO_KEY` и без Chromium. Настройки находятся в `.env.example` и в `docs/direct-collectors.md`.
 
 ## Odds-API.io: десятки букмекеров и realtime
 

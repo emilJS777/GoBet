@@ -93,6 +93,26 @@ class Settings:
     shuffle_max_events: int = 9
     shuffle_poll_interval_seconds: int = 15
     shuffle_stream_enabled: bool = True
+    vave_enabled: bool = False
+    vave_max_events: int = 10
+    vave_poll_interval_seconds: int = 30
+    vave_stream_enabled: bool = True
+    ivibet_enabled: bool = False
+    ivibet_max_events: int = 10
+    ivibet_poll_interval_seconds: int = 30
+    ivibet_stream_enabled: bool = True
+    national_casino_enabled: bool = False
+    national_casino_max_events: int = 10
+    national_casino_poll_interval_seconds: int = 30
+    national_casino_stream_enabled: bool = True
+    bizzo_enabled: bool = False
+    bizzo_max_events: int = 10
+    bizzo_poll_interval_seconds: int = 30
+    bizzo_stream_enabled: bool = True
+    hellspin_enabled: bool = False
+    hellspin_max_events: int = 10
+    hellspin_poll_interval_seconds: int = 30
+    hellspin_stream_enabled: bool = True
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -170,4 +190,24 @@ class Settings:
             shuffle_max_events=int(os.getenv("SHUFFLE_MAX_EVENTS", "9")),
             shuffle_poll_interval_seconds=int(os.getenv("SHUFFLE_POLL_INTERVAL_SECONDS", "15")),
             shuffle_stream_enabled=_as_bool(os.getenv("SHUFFLE_STREAM_ENABLED"), True),
+            vave_enabled=_as_bool(os.getenv("VAVE_ENABLED"), False),
+            vave_max_events=int(os.getenv("VAVE_MAX_EVENTS", "10")),
+            vave_poll_interval_seconds=int(os.getenv("VAVE_POLL_INTERVAL_SECONDS", "30")),
+            vave_stream_enabled=_as_bool(os.getenv("VAVE_STREAM_ENABLED"), True),
+            ivibet_enabled=_as_bool(os.getenv("IVIBET_ENABLED"), False),
+            ivibet_max_events=int(os.getenv("IVIBET_MAX_EVENTS", "10")),
+            ivibet_poll_interval_seconds=int(os.getenv("IVIBET_POLL_INTERVAL_SECONDS", "30")),
+            ivibet_stream_enabled=_as_bool(os.getenv("IVIBET_STREAM_ENABLED"), True),
+            national_casino_enabled=_as_bool(os.getenv("NATIONAL_CASINO_ENABLED"), False),
+            national_casino_max_events=int(os.getenv("NATIONAL_CASINO_MAX_EVENTS", "10")),
+            national_casino_poll_interval_seconds=int(os.getenv("NATIONAL_CASINO_POLL_INTERVAL_SECONDS", "30")),
+            national_casino_stream_enabled=_as_bool(os.getenv("NATIONAL_CASINO_STREAM_ENABLED"), True),
+            bizzo_enabled=_as_bool(os.getenv("BIZZO_ENABLED"), False),
+            bizzo_max_events=int(os.getenv("BIZZO_MAX_EVENTS", "10")),
+            bizzo_poll_interval_seconds=int(os.getenv("BIZZO_POLL_INTERVAL_SECONDS", "30")),
+            bizzo_stream_enabled=_as_bool(os.getenv("BIZZO_STREAM_ENABLED"), True),
+            hellspin_enabled=_as_bool(os.getenv("HELLSPIN_ENABLED"), False),
+            hellspin_max_events=int(os.getenv("HELLSPIN_MAX_EVENTS", "10")),
+            hellspin_poll_interval_seconds=int(os.getenv("HELLSPIN_POLL_INTERVAL_SECONDS", "30")),
+            hellspin_stream_enabled=_as_bool(os.getenv("HELLSPIN_STREAM_ENABLED"), True),
         )

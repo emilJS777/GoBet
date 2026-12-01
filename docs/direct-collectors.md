@@ -187,6 +187,25 @@ For both public sources set `AUTONOMOUS_COLLECTION_ENABLED=true` and `DEMO_AUTOL
 
 These are real production responses without an aggregator key. Sources are enabled independently and run in the same bounded incremental engine.
 
+### Vave, Ivibet, National Casino, Bizzo Casino и HellSpin
+
+- Пять отдельных bookmaker sources используют публичный `https://platform.<brand>/api/event/list` с `sportId_eq=1`, `status_in=0` и `relations=odds,league,competitors`.
+- Это общий технологический протокол платформы, **не платный агрегатор GoBet**. Каждый бренд имеет свой endpoint, worker, bookmaker label, event board и raw snapshot. White-label бренды могут давать одинаковые цены; это не утверждение о независимом формировании линии.
+- Проверенные numeric market IDs: 1X2 `621`, Double Chance `545`, totals `289/1286/1090`, Asian handicap `557/1091`, Draw No Bet `868`, BTTS `503`, Odd/Even `589`. Набор outcomes обязан быть полным и active; остальные рынки пропускаются.
+- Время API интерпретируется как UTC, prices уже decimal. Response limit — 8 MB, default — 10 events на источник каждые 30 секунд.
+- Во время проверки каждый endpoint вернул реальные production events/quotes. Ivibet, например, дал Coventry home `2.49`, тогда как Vave — `2.44`.
+
+```bash
+export VAVE_ENABLED=true
+export IVIBET_ENABLED=true
+export NATIONAL_CASINO_ENABLED=true
+export BIZZO_ENABLED=true
+export HELLSPIN_ENABLED=true
+export COLLECTION_SOURCES='cloudbet-public,smarkets,matchbook,betsson,shuffle,vave,ivibet,national-casino,bizzo,hellspin'
+```
+
+Parimatch.now не включён: его `robots.txt` содержит `User-agent: *; Disallow: /`. 20Bet не включён из-за `Disallow: /api/`; Bovada и Sportsbet.io вернули region/access blocks. Эти ограничения не обходятся.
+
 
 ## Rate limiting in production
 
