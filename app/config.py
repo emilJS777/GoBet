@@ -67,6 +67,32 @@ class Settings:
     roobet_max_events: int = 100
     roobet_poll_interval_seconds: int = 15
     roobet_stream_enabled: bool = True
+    smarkets_enabled: bool = False
+    smarkets_league_ids: tuple[str, ...] = ("25508311",)
+    smarkets_max_events: int = 20
+    smarkets_max_markets_per_event: int = 20
+    smarkets_poll_interval_seconds: int = 15
+    smarkets_stream_enabled: bool = True
+    matchbook_enabled: bool = False
+    matchbook_sport_ids: tuple[str, ...] = ("15",)
+    matchbook_max_events: int = 100
+    matchbook_poll_interval_seconds: int = 15
+    matchbook_stream_enabled: bool = True
+    bcgame_enabled: bool = False
+    bcgame_brand_id: str = "2103509236163162112"
+    bcgame_feed_id: str = "3592266369662"
+    bcgame_max_events: int = 100
+    bcgame_poll_interval_seconds: int = 15
+    bcgame_stream_enabled: bool = True
+    betsson_enabled: bool = False
+    betsson_market_group_ids: tuple[str, ...] = ("90162.1",)
+    betsson_max_events: int = 20
+    betsson_poll_interval_seconds: int = 15
+    betsson_stream_enabled: bool = True
+    shuffle_enabled: bool = False
+    shuffle_max_events: int = 9
+    shuffle_poll_interval_seconds: int = 15
+    shuffle_stream_enabled: bool = True
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -118,4 +144,30 @@ class Settings:
             roobet_max_events=int(os.getenv("ROOBET_MAX_EVENTS", "100")),
             roobet_poll_interval_seconds=int(os.getenv("ROOBET_POLL_INTERVAL_SECONDS", "15")),
             roobet_stream_enabled=_as_bool(os.getenv("ROOBET_STREAM_ENABLED"), True),
+            smarkets_enabled=_as_bool(os.getenv("SMARKETS_ENABLED"), False),
+            smarkets_league_ids=_csv(os.getenv("SMARKETS_LEAGUE_IDS", "25508311")),
+            smarkets_max_events=int(os.getenv("SMARKETS_MAX_EVENTS", "20")),
+            smarkets_max_markets_per_event=int(os.getenv("SMARKETS_MAX_MARKETS_PER_EVENT", "20")),
+            smarkets_poll_interval_seconds=int(os.getenv("SMARKETS_POLL_INTERVAL_SECONDS", "15")),
+            smarkets_stream_enabled=_as_bool(os.getenv("SMARKETS_STREAM_ENABLED"), True),
+            matchbook_enabled=_as_bool(os.getenv("MATCHBOOK_ENABLED"), False),
+            matchbook_sport_ids=_csv(os.getenv("MATCHBOOK_SPORT_IDS", "15")),
+            matchbook_max_events=int(os.getenv("MATCHBOOK_MAX_EVENTS", "100")),
+            matchbook_poll_interval_seconds=int(os.getenv("MATCHBOOK_POLL_INTERVAL_SECONDS", "15")),
+            matchbook_stream_enabled=_as_bool(os.getenv("MATCHBOOK_STREAM_ENABLED"), True),
+            bcgame_enabled=_as_bool(os.getenv("BCGAME_ENABLED"), False),
+            bcgame_brand_id=os.getenv("BCGAME_BRAND_ID", "2103509236163162112"),
+            bcgame_feed_id=os.getenv("BCGAME_FEED_ID", "3592266369662"),
+            bcgame_max_events=int(os.getenv("BCGAME_MAX_EVENTS", "100")),
+            bcgame_poll_interval_seconds=int(os.getenv("BCGAME_POLL_INTERVAL_SECONDS", "15")),
+            bcgame_stream_enabled=_as_bool(os.getenv("BCGAME_STREAM_ENABLED"), True),
+            betsson_enabled=_as_bool(os.getenv("BETSSON_ENABLED"), False),
+            betsson_market_group_ids=_csv(os.getenv("BETSSON_MARKET_GROUP_IDS", "90162.1")),
+            betsson_max_events=int(os.getenv("BETSSON_MAX_EVENTS", "20")),
+            betsson_poll_interval_seconds=int(os.getenv("BETSSON_POLL_INTERVAL_SECONDS", "15")),
+            betsson_stream_enabled=_as_bool(os.getenv("BETSSON_STREAM_ENABLED"), True),
+            shuffle_enabled=_as_bool(os.getenv("SHUFFLE_ENABLED"), False),
+            shuffle_max_events=int(os.getenv("SHUFFLE_MAX_EVENTS", "9")),
+            shuffle_poll_interval_seconds=int(os.getenv("SHUFFLE_POLL_INTERVAL_SECONDS", "15")),
+            shuffle_stream_enabled=_as_bool(os.getenv("SHUFFLE_STREAM_ENABLED"), True),
         )

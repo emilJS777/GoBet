@@ -175,3 +175,14 @@ export ROOBET_STREAM_ENABLED=true
 ```
 
 For both public sources set `AUTONOMOUS_COLLECTION_ENABLED=true` and `DEMO_AUTOLOAD=false` after the real response is confirmed.
+
+
+## More verified public production sources
+
+- **Smarkets Exchange** — `api.smarkets.com/v3/events` + `/markets/{id}/contracts` + `/markets/{id}/quotes`. `bids` are basis-point probabilities; back odds = `10000 / bids[0].price`.
+- **Matchbook Exchange** — `api.matchbook.com/edge/rest/events?sport-ids=...`. Decimal back prices, Match Odds/Total/Handicap and other markets.
+- **Betsson** — `velsv-bson-ssb-pr.betsson.fr/services/content/get` with `eventGroup`. `externalreference` uses Betby IDs. `latestprices` contains fractional profit; decimal odds = `1 + fraction`.
+- **Shuffle** — `main-api/graphql/sports/graphql-sports`, `GetSportsContentHomePage`. GraphQL odds are `oddsNumerator / oddsDenominator` and use Betby type IDs.
+- **BC.Game** — Betby `api-k-c7818b61-623.sptpub.com` with the same compact schema as Roobet and authoritative `/markets/en`.
+
+These are real production responses without an aggregator key. Sources are enabled independently and run in the same bounded incremental engine.

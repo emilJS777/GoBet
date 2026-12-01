@@ -104,7 +104,11 @@ class RoobetSource:
     is_demo = False
     snapshot_mode = "delta"
 
-    def __init__(self, settings: Settings, transport: httpx.AsyncBaseTransport | None = None, raw_repository=None):
+    def __init__(self, settings: Settings, transport: httpx.AsyncBaseTransport | None = None, raw_repository=None, api_base: str = API_BASE, source_name: str = "roobet", bookmaker: str = "Roobet"):
+        self.api_base = api_base
+        self.name = source_name
+        self.bookmaker = bookmaker
+        self.host = urlsplit(api_base).hostname or self.name
         self.brand_id = settings.roobet_brand_id
         self.feed_id = settings.roobet_feed_id
         self.max_events = settings.roobet_max_events
@@ -192,8 +196,8 @@ class RoobetSource:
         async with self._poll_lock:
             async with httpx.AsyncClient(timeout=30, follow_redirects=True, transport=self.transport) as client:
                 if not self._market_definitions:
-                    self._market_definitions = await self._get(client, f"{API_BASE}/v3/descriptions/brand/{self.brand_id}/markets/en")
-                payload = await self._get(client, f"{API_BASE}/v4/prematch/brand/{self.brand_id}/en/{self.feed_id}")
+                    self._market_definitions = await self._get(client, f"{self.api_base}/v3/descriptions/brand/{self.brand_id}/markets/en")
+                payload = await self._get(client, f"{self.api_base}/v4/prematch/brand/{self.brand_id}/en/{self.feed_id}")
                 version = str(payload.get("version", ""))
                 if version and version == self._last_version:
                     return

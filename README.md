@@ -95,6 +95,10 @@ export COLLECTION_SOURCE_PARALLELISM=4
 
 Cloudbet и Stake скачивают competitions/fixtures параллельно и передают каждый ответ в движок по мере готовности. `DIRECT_COLLECTORS_JSON` добавляет десятки documented JSON sources конфигурацией: endpoint, mapping, env-based API key, robots/permission checks и raw snapshots. Неизвестные рынки не угадываются. Схема и пример: [docs/direct-collectors.md](docs/direct-collectors.md).
 
+## Public sources without an aggregator key
+
+Реализованы production collectors для **Cloudbet, BC.Game, Smarkets, Matchbook, Betsson и Shuffle**, а также Roobet/Betby при доступности feed. Все они работают напрямую, без `ODDS_API_IO_KEY` и без Chromium. Настройки находятся в `.env.example` и в `docs/direct-collectors.md`.
+
 ## Odds-API.io: десятки букмекеров и realtime
 
 ```bash

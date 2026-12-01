@@ -22,12 +22,17 @@ from .normalization import normalize_outcome
 from .repository import QuoteRepository
 from .service import ScannerService
 from .sources.cloudbet import CloudbetSource
+from .sources.bcgame import BCGameSource
+from .sources.betsson import BetssonSource
 from .sources.cloudbet_public import CloudbetPublicSource
 from .sources.demo import DemoSource
 from .sources.odds_api import TheOddsApiSource
 from .sources.generic_json import load_generic_sources
+from .sources.matchbook import MatchbookSource
 from .sources.odds_api_io import OddsApiIoSource
 from .sources.roobet import RoobetSource
+from .sources.smarkets import SmarketsSource
+from .sources.shuffle import ShuffleSource
 from .sources.stake import StakeSource
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -175,6 +180,26 @@ def create_app(settings: Settings | None = None, catalog=None) -> FastAPI:
     if settings.roobet_enabled and selected("roobet"):
         source = RoobetSource(settings, raw_repository=repository)
         source.stream_autostart = settings.autonomous_collection_enabled and settings.roobet_stream_enabled
+        sources.append(source)
+    if settings.bcgame_enabled and selected("bc-game"):
+        source = BCGameSource(settings, raw_repository=repository)
+        source.stream_autostart = settings.autonomous_collection_enabled and settings.bcgame_stream_enabled
+        sources.append(source)
+    if settings.smarkets_enabled and selected("smarkets"):
+        source = SmarketsSource(settings, raw_repository=repository)
+        source.stream_autostart = settings.autonomous_collection_enabled and settings.smarkets_stream_enabled
+        sources.append(source)
+    if settings.matchbook_enabled and selected("matchbook"):
+        source = MatchbookSource(settings, raw_repository=repository)
+        source.stream_autostart = settings.autonomous_collection_enabled and settings.matchbook_stream_enabled
+        sources.append(source)
+    if settings.betsson_enabled and selected("betsson"):
+        source = BetssonSource(settings, raw_repository=repository)
+        source.stream_autostart = settings.autonomous_collection_enabled and settings.betsson_stream_enabled
+        sources.append(source)
+    if settings.shuffle_enabled and selected("shuffle"):
+        source = ShuffleSource(settings, raw_repository=repository)
+        source.stream_autostart = settings.autonomous_collection_enabled and settings.shuffle_stream_enabled
         sources.append(source)
     if settings.stake_api_key and selected("stake"):
         source = StakeSource(settings, raw_repository=repository)

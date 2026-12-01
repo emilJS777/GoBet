@@ -9,6 +9,27 @@ from difflib import SequenceMatcher
 
 from .models import EventGroup, Quote
 
+
+DEFAULT_TEAM_ALIASES = {
+    "sunderland": "sunderland afc",
+    "man city": "manchester city",
+    "man utd": "manchester united",
+    "man united": "manchester united",
+    "spurs": "tottenham hotspur",
+    "wolves": "wolverhampton wanderers",
+    "leeds": "leeds united",
+    "newcastle": "newcastle united",
+    "west ham": "west ham united",
+    "forest": "nottingham forest",
+    "nottm forest": "nottingham forest",
+    "sheff utd": "sheffield united",
+    "sheff wed": "sheffield wednesday",
+    "qpr": "queens park rangers",
+    "psg": "paris saint germain",
+    "bayern": "bayern munich",
+}
+
+
 _OUTCOME_ALIASES = {
     "1": "home",
     "home": "home",
@@ -51,6 +72,7 @@ def normalize_team(value: str, aliases: dict[str, str] | None = None) -> str:
     tokens = re.findall(r"[^\W\d_]+|\d+", value, flags=re.UNICODE)
     tokens = [token for token in tokens if token not in {"fc", "cf"}]
     normalized = " ".join(tokens)
+    normalized = DEFAULT_TEAM_ALIASES.get(normalized, normalized)
     if aliases:
         normalized = aliases.get(normalized, normalized)
     return normalized
