@@ -227,3 +227,23 @@ Parimatch.now не включён: его `robots.txt` содержит `User-ag
 - **Vave / Ivibet / National Casino / Bizzo / HellSpin / SlotsGem / DragonSlots:** `/en/prematch/football/{leagueId}-{leagueSlug}/{eventId}-{eventSlug}`.
 
 В UI ссылки есть и в плечах арбитража, и в панели «Текущие котировки». Browser verification подтвердил реальные event pages для Cloudbet, Matchbook, Betsson, Shuffle и Vave. Некоторые бренды (например Ivibet, Bizzo, SlotsGem, DragonSlots) могут показать региональное ограничение; GoBet не обходит его.
+
+
+## Duelbits и Betclic — дополнительные независимые протоколы
+
+### Duelbits / Betradar
+
+- Public discovery: `/ws/betradar/homepage/events`; full event markets: `/ws/betradar/events/{match}/tabs/markets`.
+- Numeric IDs используются только вместе с обязательной проверкой имени группы: `1=1x2`, `10=Double chance`, `11=Draw no bet`, `16=Handicap`, `18=Total`, `26=Odd/even`, `29=Both teams to score`. Несовпадение имени останавливает market.
+- Totals проверяются по одинаковой линии в Over/Under. Для форы home line берётся из знакового имени home outcome и обязана быть противоположной away line; `specifier` знак не угадывается.
+- Допускаются только `state=upcoming`, `status=not_started`, `regular_play`, active markets/outcomes и decimal odds > 1. Response limit — 5 MB, два event requests одновременно, полная замена каждой board.
+- Event URL: `/en/sportsbook/soccer/match/{numeric-id}-{home}-vs-{away}`.
+
+### Betclic / SSR HTML
+
+- Используется только разрешённый `https://www.betclic.fr/` без query string. Robots `Disallow: /*?*` соблюдается, hidden API не вызывается.
+- Берутся только полные `a.cardEvent` с двумя участниками, лигой, датой и ровно тремя стандартными 1X2 outcomes. Второй outcome обязан быть `Nul`; усечённые `topMultipleCard` и другие markets игнорируются.
+- Decimal comma преобразуется в Decimal. Время Today/Demain принимается как UTC после сверки одних и тех же матчей с Cloudbet/Betsson; остальные calendar forms пропускаются, а не угадываются.
+- `source_event_id` — `data-match-id`; ссылка на событие берётся дословно из card `href`, включая уникальный `m...` ID.
+
+N1Bet не включён: его prematch discovery требует query string, запрещённый robots, а path-only `/matches` возвращает завершённые события.

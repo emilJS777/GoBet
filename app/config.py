@@ -121,6 +121,14 @@ class Settings:
     dragonslots_max_events: int = 10
     dragonslots_poll_interval_seconds: int = 30
     dragonslots_stream_enabled: bool = True
+    duelbits_enabled: bool = False
+    duelbits_max_events: int = 10
+    duelbits_poll_interval_seconds: int = 30
+    duelbits_stream_enabled: bool = True
+    betclic_enabled: bool = False
+    betclic_max_events: int = 20
+    betclic_poll_interval_seconds: int = 30
+    betclic_stream_enabled: bool = True
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -226,4 +234,12 @@ class Settings:
             dragonslots_max_events=int(os.getenv("DRAGONSLOTS_MAX_EVENTS", "10")),
             dragonslots_poll_interval_seconds=int(os.getenv("DRAGONSLOTS_POLL_INTERVAL_SECONDS", "30")),
             dragonslots_stream_enabled=_as_bool(os.getenv("DRAGONSLOTS_STREAM_ENABLED"), True),
+            duelbits_enabled=_as_bool(os.getenv("DUELBITS_ENABLED"), False),
+            duelbits_max_events=int(os.getenv("DUELBITS_MAX_EVENTS", "10")),
+            duelbits_poll_interval_seconds=int(os.getenv("DUELBITS_POLL_INTERVAL_SECONDS", "30")),
+            duelbits_stream_enabled=_as_bool(os.getenv("DUELBITS_STREAM_ENABLED"), True),
+            betclic_enabled=_as_bool(os.getenv("BETCLIC_ENABLED"), False),
+            betclic_max_events=int(os.getenv("BETCLIC_MAX_EVENTS", "20")),
+            betclic_poll_interval_seconds=int(os.getenv("BETCLIC_POLL_INTERVAL_SECONDS", "30")),
+            betclic_stream_enabled=_as_bool(os.getenv("BETCLIC_STREAM_ENABLED"), True),
         )
