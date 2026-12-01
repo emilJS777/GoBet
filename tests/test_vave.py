@@ -17,6 +17,8 @@ def fixture():
         "competitor1Id": 292072,
         "competitor2Id": 288858,
         "leagueId": 1067901,
+        "translationSlug": "coventry-city-ipswich-town",
+        "defaultSlug": "coventry-city-ipswich-town",
         "time": "2026-12-01 20:00:00",
     }
     relations = {
@@ -24,7 +26,7 @@ def fixture():
             {"id": 292072, "name": "Coventry City"},
             {"id": 288858, "name": "Ipswich Town"},
         ],
-        "league": [{"id": 1067901, "name": "England. Premier League"}],
+        "league": [{"id": 1067901, "name": "England. Premier League", "translationSlug": "england-premier-league", "defaultSlug": "england-premier-league"}],
         "odds": {"12468547": [
             {"id": 621, "status": 1, "specifiers": None, "outcomes": [
                 {"id": 1, "active": 1, "odds": 2.44},
@@ -74,6 +76,8 @@ def test_vave_maps_only_complete_verified_markets():
     assert total.line == Decimal("2.75")
     assert handicap.line == Decimal("-0.75")
     assert all(q.sport == "football" and q.starts_at.isoformat() == "2026-12-01T20:00:00+00:00" for q in quotes)
+    expected = "https://vave.com/en/prematch/football/1067901-england-premier-league/12468547-coventry-city-ipswich-town"
+    assert all(q.url == expected for q in quotes)
 
 
 def test_vave_skips_inactive_incomplete_and_malformed_lines():
@@ -117,3 +121,37 @@ def test_vave_fetch_uses_public_json_and_full_board_batches():
     asyncio.run(run())
     assert calls[0] == "https://vave.com/robots.txt"
     assert calls[1].startswith("https://platform.vave.com/api/event/list?")
+
+
+def test_additional_platform_book_has_its_own_event_detail_url():
+    event, relations = fixture()
+    quotes = parse_platform_event(
+        event, relations, NOW, source_name="slotsgem", bookmaker="SlotsGem", domain="slotsgem.com",
+    )
+    assert quotes
+    assert all(q.bookmaker == "SlotsGem" for q in quotes)
+    assert all(
+        q.url == "https://slotsgem.com/en/prematch/football/1067901-england-premier-league/12468547-coventry-city-ipswich-town"
+        for q in quotes
+    )
+
+
+def test_platform_link_does_not_fall_back_to_homepage_when_slugs_are_missing():
+    event, relations = fixture()
+    del event["translationSlug"], event["defaultSlug"]
+    quotes = parse_platform_event(event, relations, NOW)
+    assert quotes
+    assert all(q.url is None for q in quotes)
+
+
+def test_additional_collectors_register_independently(tmp_path):
+    from app.main import create_app
+    app = create_app(Settings(
+        database_path=str(tmp_path / "additional.db"), demo_autoload=False,
+        autonomous_collection_enabled=True, collection_sources=("slotsgem", "dragonslots"),
+        slotsgem_enabled=True, dragonslots_enabled=True,
+    ))
+    assert set(app.state.service.sources) == {"slotsgem", "dragonslots"}
+    assert all(source.stream_autostart for source in app.state.service.sources.values())
+    assert app.state.service.sources["slotsgem"].bookmaker == "SlotsGem"
+    assert app.state.service.sources["dragonslots"].bookmaker == "DragonSlots"

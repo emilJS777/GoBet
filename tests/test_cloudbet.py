@@ -49,6 +49,7 @@ def test_cloudbet_event_parser_uses_official_schema():
     assert len(quotes) == 9
     assert all(quote.bookmaker == "Cloudbet" for quote in quotes)
     assert all(quote.source == "cloudbet" for quote in quotes)
+    assert all(quote.url == "https://www.cloudbet.com/en/sports/basketball/usa-nba/6473660" for quote in quotes)
     handicap = next(quote for quote in quotes if quote.market == "asian_handicap")
     assert handicap.line == Decimal("-8")
     total = next(quote for quote in quotes if quote.market == "totals")

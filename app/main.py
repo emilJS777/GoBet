@@ -33,7 +33,10 @@ from .sources.odds_api_io import OddsApiIoSource
 from .sources.roobet import RoobetSource
 from .sources.smarkets import SmarketsSource
 from .sources.shuffle import ShuffleSource
-from .sources.vave import BizzoSource, HellSpinSource, IvibetSource, NationalCasinoSource, VaveSource
+from .sources.vave import (
+    BizzoSource, DragonSlotsSource, HellSpinSource, IvibetSource,
+    NationalCasinoSource, SlotsGemSource, VaveSource,
+)
 from .sources.stake import StakeSource
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -208,6 +211,8 @@ def create_app(settings: Settings | None = None, catalog=None) -> FastAPI:
         (settings.national_casino_enabled, "national-casino", NationalCasinoSource, settings.national_casino_stream_enabled),
         (settings.bizzo_enabled, "bizzo", BizzoSource, settings.bizzo_stream_enabled),
         (settings.hellspin_enabled, "hellspin", HellSpinSource, settings.hellspin_stream_enabled),
+        (settings.slotsgem_enabled, "slotsgem", SlotsGemSource, settings.slotsgem_stream_enabled),
+        (settings.dragonslots_enabled, "dragonslots", DragonSlotsSource, settings.dragonslots_stream_enabled),
     )
     for enabled, name, collector, stream_enabled in platform_collectors:
         if enabled and selected(name):

@@ -46,13 +46,30 @@ def _line(specifiers, key: str | None) -> Decimal | None:
         return None
 
 
+def platform_event_url(domain: str, event: dict, league: dict) -> str | None:
+    """Official Softlabs full-event route; never fall back to a platform home page."""
+    try:
+        league_id = int(event["leagueId"])
+        event_id = int(event["id"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    league_slug = league.get("translationSlug") or league.get("defaultSlug")
+    event_slug = event.get("translationSlug") or event.get("defaultSlug")
+    if not all(isinstance(value, str) and re.fullmatch(r"[a-z0-9-]+", value) for value in (league_slug, event_slug)):
+        return None
+    return (
+        f"https://{domain}/en/prematch/football/"
+        f"{league_id}-{league_slug}/{event_id}-{event_slug}"
+    )
+
+
 def parse_platform_event(
     event: dict,
     relations: dict,
     received_at: datetime,
     source_name: str = "vave",
     bookmaker: str = "Vave",
-    page_url: str = PAGE_URL,
+    domain: str = "vave.com",
 ) -> list[Quote]:
     try:
         event_id = str(event["id"])
@@ -60,10 +77,12 @@ def parse_platform_event(
         home = competitors[int(event["competitor1Id"])]["name"]
         away = competitors[int(event["competitor2Id"])]["name"]
         leagues = _relations_by_id(relations.get("league", []))
-        league = leagues.get(int(event["leagueId"]), {}).get("name") or "Vave Football"
+        league_data = leagues.get(int(event["leagueId"]), {})
+        league = league_data.get("name") or "Football"
         starts_at = datetime.strptime(event["time"], "%Y-%m-%d %H:%M:%S").replace(tzinfo=UTC)
     except (KeyError, TypeError, ValueError):
         return []
+    event_url = platform_event_url(domain, event, league_data)
     result: list[Quote] = []
     seen: set[tuple[str, Decimal | None, str]] = set()
     for market in relations.get("odds", {}).get(event_id, []):
@@ -111,7 +130,7 @@ def parse_platform_event(
                 line=line,
                 period="full_time",
                 collected_at=received_at,
-                url=page_url,
+                url=event_url,
             ))
     return result
 
@@ -201,7 +220,7 @@ class VaveSource:
                 seen_boards.add(board)
                 quotes = parse_platform_event(
                     event, data.get("relations", {}), received_at,
-                    source_name=self.name, bookmaker=self.bookmaker, page_url=self.page_url,
+                    source_name=self.name, bookmaker=self.bookmaker, domain=self.domain,
                 )
                 yield QuoteBatch(tuple(quotes), replace_boards=True, clear_boards=() if quotes else (board,))
             for board in self._active_boards - seen_boards:
@@ -240,3 +259,15 @@ class HellSpinSource(VaveSource):
     name = "hellspin"
     bookmaker = "HellSpin"
     domain = "hellspin.com"
+
+
+class SlotsGemSource(VaveSource):
+    name = "slotsgem"
+    bookmaker = "SlotsGem"
+    domain = "slotsgem.com"
+
+
+class DragonSlotsSource(VaveSource):
+    name = "dragonslots"
+    bookmaker = "DragonSlots"
+    domain = "dragonslots.com"

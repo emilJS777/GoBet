@@ -113,6 +113,14 @@ class Settings:
     hellspin_max_events: int = 10
     hellspin_poll_interval_seconds: int = 30
     hellspin_stream_enabled: bool = True
+    slotsgem_enabled: bool = False
+    slotsgem_max_events: int = 10
+    slotsgem_poll_interval_seconds: int = 30
+    slotsgem_stream_enabled: bool = True
+    dragonslots_enabled: bool = False
+    dragonslots_max_events: int = 10
+    dragonslots_poll_interval_seconds: int = 30
+    dragonslots_stream_enabled: bool = True
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -210,4 +218,12 @@ class Settings:
             hellspin_max_events=int(os.getenv("HELLSPIN_MAX_EVENTS", "10")),
             hellspin_poll_interval_seconds=int(os.getenv("HELLSPIN_POLL_INTERVAL_SECONDS", "30")),
             hellspin_stream_enabled=_as_bool(os.getenv("HELLSPIN_STREAM_ENABLED"), True),
+            slotsgem_enabled=_as_bool(os.getenv("SLOTSGEM_ENABLED"), False),
+            slotsgem_max_events=int(os.getenv("SLOTSGEM_MAX_EVENTS", "10")),
+            slotsgem_poll_interval_seconds=int(os.getenv("SLOTSGEM_POLL_INTERVAL_SECONDS", "30")),
+            slotsgem_stream_enabled=_as_bool(os.getenv("SLOTSGEM_STREAM_ENABLED"), True),
+            dragonslots_enabled=_as_bool(os.getenv("DRAGONSLOTS_ENABLED"), False),
+            dragonslots_max_events=int(os.getenv("DRAGONSLOTS_MAX_EVENTS", "10")),
+            dragonslots_poll_interval_seconds=int(os.getenv("DRAGONSLOTS_POLL_INTERVAL_SECONDS", "30")),
+            dragonslots_stream_enabled=_as_bool(os.getenv("DRAGONSLOTS_STREAM_ENABLED"), True),
         )

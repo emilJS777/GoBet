@@ -187,9 +187,9 @@ For both public sources set `AUTONOMOUS_COLLECTION_ENABLED=true` and `DEMO_AUTOL
 
 These are real production responses without an aggregator key. Sources are enabled independently and run in the same bounded incremental engine.
 
-### Vave, Ivibet, National Casino, Bizzo Casino и HellSpin
+### Vave, Ivibet, National Casino, Bizzo Casino, HellSpin, SlotsGem и DragonSlots
 
-- Пять отдельных bookmaker sources используют публичный `https://platform.<brand>/api/event/list` с `sportId_eq=1`, `status_in=0` и `relations=odds,league,competitors`.
+- Семь отдельных bookmaker sources используют публичный `https://platform.<brand>/api/event/list` с `sportId_eq=1`, `status_in=0` и `relations=odds,league,competitors`.
 - Это общий технологический протокол платформы, **не платный агрегатор GoBet**. Каждый бренд имеет свой endpoint, worker, bookmaker label, event board и raw snapshot. White-label бренды могут давать одинаковые цены; это не утверждение о независимом формировании линии.
 - Проверенные numeric market IDs: 1X2 `621`, Double Chance `545`, totals `289/1286/1090`, Asian handicap `557/1091`, Draw No Bet `868`, BTTS `503`, Odd/Even `589`. Набор outcomes обязан быть полным и active; остальные рынки пропускаются.
 - Время API интерпретируется как UTC, prices уже decimal. Response limit — 8 MB, default — 10 events на источник каждые 30 секунд.
@@ -201,7 +201,9 @@ export IVIBET_ENABLED=true
 export NATIONAL_CASINO_ENABLED=true
 export BIZZO_ENABLED=true
 export HELLSPIN_ENABLED=true
-export COLLECTION_SOURCES='cloudbet-public,smarkets,matchbook,betsson,shuffle,vave,ivibet,national-casino,bizzo,hellspin'
+export SLOTSGEM_ENABLED=true
+export DRAGONSLOTS_ENABLED=true
+export COLLECTION_SOURCES='cloudbet-public,smarkets,matchbook,betsson,shuffle,vave,ivibet,national-casino,bizzo,hellspin,slotsgem,dragonslots'
 ```
 
 Parimatch.now не включён: его `robots.txt` содержит `User-agent: *; Disallow: /`. 20Bet не включён из-за `Disallow: /api/`; Bovada и Sportsbet.io вернули region/access blocks. Эти ограничения не обходятся.
@@ -211,3 +213,17 @@ Parimatch.now не включён: его `robots.txt` содержит `User-ag
 
 - Matchbook page size is capped at 20 events to keep the response small and avoid the 5 MB guard.
 - Smarkets uses at most 5 events / 5 markets and a 60-second poll interval to avoid HTTP 429. Other collectors use shorter intervals only where the provider allows them.
+
+
+## Ссылки на конкретные события
+
+`Quote.url` обязан вести на event-detail страницу, а не на общий sportsbook. Если обязательных provider IDs/slugs нет, URL остаётся `None`; домашняя страница не подставляется как ложная замена.
+
+- **Cloudbet:** `/en/sports/{sport}/{competition-slug}/{event-id}`.
+- **Matchbook:** `/events/{event-id}`; сайт затем сам canonical-redirect разворачивает полный event slug.
+- **Betsson:** `/fr/competitions/football/{league}/{home}-vs-{away}?competition_id={idfotournament}&match_id={idfoevent}`.
+- **Shuffle:** `/sports/{sport}/{category.slug}/{competition.slug}/{fixture.slug}`.
+- **Smarkets:** использует provider `full_slug` без изменений.
+- **Vave / Ivibet / National Casino / Bizzo / HellSpin / SlotsGem / DragonSlots:** `/en/prematch/football/{leagueId}-{leagueSlug}/{eventId}-{eventSlug}`.
+
+В UI ссылки есть и в плечах арбитража, и в панели «Текущие котировки». Browser verification подтвердил реальные event pages для Cloudbet, Matchbook, Betsson, Shuffle и Vave. Некоторые бренды (например Ivibet, Bizzo, SlotsGem, DragonSlots) могут показать региональное ограничение; GoBet не обходит его.

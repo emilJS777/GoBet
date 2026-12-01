@@ -27,7 +27,8 @@ def test_betsson_event_parser_uses_external_reference_ids():
         "participantname_home": "Real Sociedad",
         "participantname_away": "Real Madrid",
         "idfosporttype": "FBL",
-        "tournamentname": "LaLiga",
+        "tournamentname": "LaLiga - Espagne",
+        "idfotournament": "20880",
         "tsstart": "2026-12-02T19:00:00.000+01:00",
         "markets": [{
             "idfobolifestate": "O",
@@ -53,6 +54,8 @@ def test_betsson_event_parser_uses_external_reference_ids():
         "home": Decimal("5.4"), "draw": Decimal("4.95"), "away": Decimal("1.38"),
     }
     assert all(quote.bookmaker == "Betsson" for quote in quotes)
+    expected = "https://betsson.fr/fr/competitions/football/laliga-espagne/real-sociedad-vs-real-madrid?competition_id=20880&match_id=4324385.1"
+    assert all(quote.url == expected for quote in quotes)
 
 
 def test_matchbook_decimal_back_prices_and_outcomes():
@@ -82,6 +85,7 @@ def test_matchbook_decimal_back_prices_and_outcomes():
     quotes = source.parse_event(event, datetime.now(UTC))
     assert len(quotes) == 5
     assert all(quote.bookmaker == "Matchbook Exchange" for quote in quotes)
+    assert all(quote.url == "https://www.matchbook.com/events/evt-1" for quote in quotes)
     assert {quote.outcome for quote in quotes} == {"home", "draw", "away", "over", "under"}
 
 
@@ -120,6 +124,7 @@ def test_smarkets_bids_convert_to_decimal_back_odds():
     assert len(quotes) == 3
     assert quotes[0].home_team == "Manchester City"
     assert quotes[0].away_team == "Leeds United"
+    assert quotes[0].url == "https://smarkets.com" + event["full_slug"]
     odds = {quote.outcome: quote.odds for quote in quotes}
     assert odds["home"] == Decimal(10000) / Decimal(5917)
     assert odds["draw"] == Decimal(10000) / Decimal(1818)
@@ -134,13 +139,13 @@ def test_shuffle_graphql_fixture_parser():
     }
     fixture = {
         "id": "fixture-uuid",
-        "slug": "arsenal-chelsea",
+        "slug": "72221444-arsenal-vs-chelsea",
         "startTime": "2027-01-01T18:00:00.000Z",
         "competitors": [
             {"displayName": "Arsenal", "isHome": True},
             {"displayName": "Chelsea", "isHome": False},
         ],
-        "competition": {"name": "Premier League", "category": {"sports": "SOCCER"}},
+        "competition": {"name": "Premier League", "slug": "17-premier-league", "category": {"sports": "SOCCER", "slug": "1-england"}},
         "defaultMarketsInfo": {
             "defaultMarket": {
                 "display": {"typeId": "1"},
@@ -159,6 +164,7 @@ def test_shuffle_graphql_fixture_parser():
     assert quotes[0].home_team == "Arsenal"
     assert quotes[0].away_team == "Chelsea"
     assert quotes[0].odds == Decimal("2.1")
+    assert quotes[0].url == "https://shuffle.com/sports/soccer/1-england/17-premier-league/72221444-arsenal-vs-chelsea"
 
 
 def test_smarkets_retry_after_is_preserved():

@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import asyncio
+import re
+import unicodedata
 from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
-from urllib.parse import urlsplit
+from urllib.parse import urlencode, urlsplit
 
 import httpx
 
@@ -25,6 +27,28 @@ def _price(value: str) -> Decimal:
     current = value.split(",")[1]
     numerator, denominator = current.split("/")
     return Decimal(1) + Decimal(numerator) / Decimal(denominator)
+
+
+def _slug(value: str) -> str:
+    ascii_value = unicodedata.normalize("NFKD", value).encode("ascii", "ignore").decode("ascii")
+    return re.sub(r"[^a-z0-9]+", "-", ascii_value.casefold()).strip("-")
+
+
+def betsson_event_url(event: dict) -> str | None:
+    if event.get("idfosporttype") != "FBL":
+        return None
+    try:
+        match_id = str(event["idfoevent"])
+        competition_id = str(event["idfotournament"])
+        league = _slug(str(event["tournamentname"]))
+        home = _slug(str(event["participantname_home"]))
+        away = _slug(str(event["participantname_away"]))
+    except (KeyError, TypeError):
+        return None
+    if not all((league, home, away)) or not re.fullmatch(r"[0-9.]+", match_id) or not competition_id.isdigit():
+        return None
+    query = urlencode({"competition_id": competition_id, "match_id": match_id})
+    return f"https://betsson.fr/fr/competitions/football/{league}/{home}-vs-{away}?{query}"
 
 
 class BetssonSource:
@@ -82,6 +106,7 @@ class BetssonSource:
             return []
         sport = SPORT_CODES.get(event.get("idfosporttype"), str(event.get("idfosporttype", "unknown")).casefold())
         league = event.get("tournamentname") or "Betsson"
+        event_url = betsson_event_url(event)
         result: list[Quote] = []
         for market in event.get("markets", []):
             if market.get("idfobolifestate") != "O":
@@ -126,7 +151,7 @@ class BetssonSource:
                         odds=odds,
                         line=line,
                         collected_at=received_at,
-                        url="https://betsson.fr/fr",
+                        url=event_url,
                     ))
                 except (InvalidOperation, ValueError, KeyError):
                     continue

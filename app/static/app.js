@@ -137,8 +137,9 @@ function renderOpportunities() {
     const legs = item.legs.map((leg) => {
       const url = safeUrl(leg.url);
       const book = escapeHtml(leg.bookmaker);
+      const eventTitle = escapeHtml(`Открыть ${item.event.home_team} — ${item.event.away_team} на сайте ${leg.bookmaker}`);
       return `<div class="leg">
-        <span class="leg-book">${url ? `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer nofollow">${book} ↗</a>` : book}</span>
+        <span class="leg-book">${url ? `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer nofollow" title="${eventTitle}">${book} ↗</a>` : book}</span>
         <span class="leg-outcome" title="${escapeHtml(outcomeLabel(leg, item))}">${escapeHtml(outcomeLabel(leg, item))}</span>
         <span class="leg-odds">${odds(leg.odds)}</span>
         <span class="leg-stake" title="Сумма ставки">${money(leg.stake)}</span>
@@ -191,11 +192,15 @@ function renderLiveQuotes() {
     const event = { home_team: quote.home_team, away_team: quote.away_team };
     const item = { ...quote, event };
     const age = Math.max(0, Math.floor((Date.now() - new Date(quote.collected_at).getTime()) / 1000));
+    const url = safeUrl(quote.url);
+    const book = escapeHtml(quote.bookmaker);
+    const eventTitle = escapeHtml(`Открыть ${quote.home_team} — ${quote.away_team} на сайте ${quote.bookmaker}`);
+    const bookLink = url ? `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer nofollow" title="${eventTitle}">${book} ↗</a>` : book;
     return `<tr>
       <td><div class="event-name">${escapeHtml(quote.home_team)} <span class="micro">—</span> ${escapeHtml(quote.away_team)}</div><div class="league">${escapeHtml(sportLabel(quote.sport))} · ${escapeHtml(quote.league)}</div></td>
       <td><div class="market-name">${escapeHtml(marketLabel(quote))}</div><div>${escapeHtml(outcomeLabel({ outcome: quote.outcome }, item))}</div></td>
       <td><span class="quote-odd">${odds(quote.odds)}</span></td>
-      <td>${escapeHtml(quote.bookmaker)}${quote.is_demo ? '<span class="tag demo">demo</span>' : '<span class="tag">live</span>'}</td>
+      <td>${bookLink}${quote.is_demo ? '<span class="tag demo">demo</span>' : '<span class="tag">live</span>'}</td>
       <td><time class="start-value" datetime="${escapeHtml(quote.starts_at)}">${escapeHtml(formatStart(quote.starts_at))}</time><div class="freshness">${formatAge(age)}</div></td>
     </tr>`;
   }).join("");

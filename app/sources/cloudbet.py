@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import re
 from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
 from urllib.parse import urlparse
@@ -13,6 +14,23 @@ from .concurrency import as_completed_bounded
 from ..normalization import normalize_outcome
 
 API_BASE = "https://sports-api.cloudbet.com/pub/v2/odds"
+
+
+def cloudbet_event_url(event: dict, competition: dict) -> str | None:
+    sport_data = event.get("sport") or competition.get("sport") or {}
+    competition_data = event.get("competition") or competition
+    sport = sport_data.get("key")
+    key = competition_data.get("key")
+    try:
+        event_id = int(event["id"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    if not isinstance(sport, str) or not isinstance(key, str):
+        return None
+    slug = key.removeprefix(f"{sport}-")
+    if not all(re.fullmatch(r"[a-z0-9-]+", value or "") for value in (sport, slug)):
+        return None
+    return f"https://www.cloudbet.com/en/sports/{sport}/{slug}/{event_id}"
 
 
 def _timestamp(value: str) -> datetime:
@@ -113,6 +131,7 @@ class CloudbetSource:
             return []
         sport = (event.get("sport") or competition.get("sport") or {}).get("key", "unknown")
         event_id = str(event["id"])
+        event_url = cloudbet_event_url(event, competition)
         candidates: dict[tuple, tuple[int, Quote]] = {}
         for market_key, market in (event.get("markets") or {}).items():
             for submarket_key, submarket in (market.get("submarkets") or {}).items():
@@ -155,7 +174,7 @@ class CloudbetSource:
                             line=line,
                             period=_period(submarket_key),
                             collected_at=received_at,
-                            url="https://www.cloudbet.com/en/sports",
+                            url=event_url,
                         )
                         candidate_key = (
                             canonical, outcome, quote.period,

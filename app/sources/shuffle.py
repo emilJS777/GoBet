@@ -21,6 +21,16 @@ QUERY = """query GetSportsContentHomePage($popularSportsCompetitionsArgs: GetHom
 }"""
 
 
+def shuffle_event_url(fixture: dict) -> str | None:
+    competition = fixture.get("competition") or {}
+    category = competition.get("category") or {}
+    sport = str(category.get("sports", "")).casefold().replace("_", "-")
+    parts = (sport, category.get("slug"), competition.get("slug"), fixture.get("slug"))
+    if not all(isinstance(value, str) and re.fullmatch(r"[a-z0-9-]+", value) for value in parts):
+        return None
+    return "https://shuffle.com/sports/" + "/".join(parts)
+
+
 class ShuffleSource:
     name = "shuffle"
     bookmaker = "Shuffle"
@@ -122,7 +132,7 @@ class ShuffleSource:
                             line=line,
                             period=_period(str(definition.get("name", "")), variant),
                             collected_at=received_at,
-                            url=f"https://shuffle.com/sports/{fixture.get('slug', '')}",
+                            url=shuffle_event_url(fixture),
                         ))
                     except (InvalidOperation, ValueError, KeyError):
                         continue

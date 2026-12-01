@@ -172,7 +172,7 @@ class MatchbookSource:
                         odds=odds,
                         line=line,
                         collected_at=collected_at,
-                        url="https://www.matchbook.com/",
+                        url=f"https://www.matchbook.com/events/{event['id']}",
                     ))
                 except (InvalidOperation, ValueError, KeyError):
                     continue
