@@ -64,3 +64,12 @@ Correct Score, частичные наборы и неизвестные shapes 
 4. WebSocket broadcast service вместо in-process broker.
 5. Лимиты, валюты, комиссии, правила settlement и max-stake aware optimizer.
 6. Notifications вне hot path.
+
+
+## Autonomous collection scheduler
+
+- Master `AUTONOMOUS_COLLECTION_ENABLED` запускает stream workers только для allowlist/configured sources.
+- Глобальный semaphore ограничивает активных workers, per-host locks исключают конкуренцию по одному источнику, а per-source locks — повторные poll циклы.
+- `as_completed_bounded` внутри Cloudbet/Stake ограничивает HTTP fan-out и выдаёт результат по мере готовности.
+- Generic JSON sources подключаются декларативно; mapping валидируется, robots/permission обязателен, payload ограничен, raw endpoint очищается от query secrets.
+- Delta sources не используют snapshot prune; complete sources удаляют отсутствующие записи только после полного успешного цикла.

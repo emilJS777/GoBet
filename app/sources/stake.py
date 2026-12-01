@@ -9,6 +9,7 @@ import httpx
 
 from ..config import Settings
 from ..models import Board, Quote, QuoteBatch
+from .concurrency import as_completed_bounded
 from ..normalization import normalize_outcome
 
 API_BASE = "https://odds-data.stake.com"
@@ -96,6 +97,7 @@ def _outcome(name: str, market: str, home: str, away: str) -> str | None:
 class StakeSource:
     name = "stake"
     bookmaker = "Stake"
+    host = "odds-data.stake.com"
     is_demo = False
     snapshot_mode = "delta"
 
@@ -106,6 +108,7 @@ class StakeSource:
         self.sports = settings.stake_sports
         self.max_tournaments = settings.stake_max_tournaments
         self.poll_interval = max(1, settings.stake_poll_interval_seconds)
+        self.parallelism = max(1, settings.collection_source_parallelism)
         self.stream_autostart = settings.stake_stream_enabled
         self.transport = transport
         self.raw_repository = raw_repository
@@ -204,6 +207,7 @@ class StakeSource:
                 seen_boards: set[Board] = set()
                 for sport, category, tournament, league in tournaments:
                     payload = await self._get(client, f"/sports/{sport}/{category}/{tournament}/fixtures")
+                    changed = []
                     for fixture in payload.get("fixtures", []):
                         if not fixture.get("enabled", True) or fixture.get("blacklisted") or len(fixture.get("competitors", [])) < 2:
                             continue
@@ -211,10 +215,19 @@ class StakeSource:
                         fixture_id = str(fixture["id"])
                         board = Board(self.name, self.bookmaker, fixture_id)
                         seen_boards.add(board)
-                        if updated and self._updated.get(fixture_id) == updated:
-                            continue
+                        if not updated or self._updated.get(fixture_id) != updated:
+                            changed.append((fixture, updated))
+
+                    def fixture_task(fixture, updated):
+                        async def fetch_fixture():
+                            return fixture, updated, await self._get(client, f"/fixtures/{fixture['slug']}")
+                        return fetch_fixture
+
+                    factories = [fixture_task(fixture, updated) for fixture, updated in changed]
+                    async for fixture, updated, detail in as_completed_bounded(factories, self.parallelism):
                         received_at = datetime.now(UTC)
-                        detail = await self._get(client, f"/fixtures/{fixture['slug']}")
+                        fixture_id = str(fixture["id"])
+                        board = Board(self.name, self.bookmaker, fixture_id)
                         quotes = self.parse_fixture(fixture, detail, sport, league, received_at)
                         yield QuoteBatch(tuple(quotes), replace_boards=True, clear_boards=() if quotes else (board,))
                         if updated:

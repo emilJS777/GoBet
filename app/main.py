@@ -24,6 +24,7 @@ from .service import ScannerService
 from .sources.cloudbet import CloudbetSource
 from .sources.demo import DemoSource
 from .sources.odds_api import TheOddsApiSource
+from .sources.generic_json import load_generic_sources
 from .sources.odds_api_io import OddsApiIoSource
 from .sources.stake import StakeSource
 
@@ -127,18 +128,38 @@ def serialize_opportunity(item: Opportunity, now: datetime) -> dict:
 def create_app(settings: Settings | None = None, catalog=None) -> FastAPI:
     settings = settings or Settings.from_env()
     repository = QuoteRepository(settings.database_path)
+
+    def selected(name: str) -> bool:
+        return not settings.collection_sources or name in settings.collection_sources
+
     sources = [DemoSource()] if settings.demo_autoload else []
     if not settings.demo_autoload:
         repository.delete_source("demo")
     if settings.odds_api_key:
         sources.append(TheOddsApiSource(settings))
-    if settings.odds_api_io_key:
-        sources.append(OddsApiIoSource(settings))
-    if settings.cloudbet_api_key:
-        sources.append(CloudbetSource(settings, raw_repository=repository))
-    if settings.stake_api_key:
-        sources.append(StakeSource(settings, raw_repository=repository))
-    service = ScannerService(repository, sources, settings.max_quote_age_seconds)
+    if settings.odds_api_io_key and selected("odds-api-io"):
+        source = OddsApiIoSource(settings)
+        source.stream_autostart = settings.autonomous_collection_enabled and settings.odds_api_io_stream_enabled
+        sources.append(source)
+    if settings.cloudbet_api_key and selected("cloudbet"):
+        source = CloudbetSource(settings, raw_repository=repository)
+        source.stream_autostart = settings.autonomous_collection_enabled and settings.cloudbet_stream_enabled
+        sources.append(source)
+    if settings.stake_api_key and selected("stake"):
+        source = StakeSource(settings, raw_repository=repository)
+        source.stream_autostart = settings.autonomous_collection_enabled and settings.stake_stream_enabled
+        sources.append(source)
+    for source in load_generic_sources(settings, raw_repository=repository):
+        if selected(source.name):
+            source.stream_autostart = settings.autonomous_collection_enabled and source.stream_autostart
+            sources.append(source)
+    source_names = [source.name for source in sources]
+    if len(source_names) != len(set(source_names)):
+        raise ValueError("Collector source names must be unique")
+    service = ScannerService(
+        repository, sources, settings.max_quote_age_seconds,
+        settings.collection_max_parallel, settings.autonomous_collection_enabled,
+    )
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):

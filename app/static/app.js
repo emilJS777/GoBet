@@ -114,6 +114,9 @@ function updateHealth(health) {
   byId("demoBanner").hidden = !health.demo_enabled;
   const processing = health.realtime?.last_processing_ms ?? 0;
   byId("updatedAt").textContent = `${health.event_count} событий · ${processing} мс · v${health.stream_version}`;
+  byId("collectionStatus").textContent = health.collection?.enabled
+    ? `AUTO ${health.collection.active_workers}/${health.collection.max_parallel} workers`
+    : "manual collectors";
   updateStatus();
 }
 function renderOpportunities() {
@@ -173,7 +176,7 @@ function renderSources(sources) {
   byId("sourcesList").innerHTML = sources.map((source) => `<div class="source-row">
     <div><span class="source-name">${escapeHtml(source.name)}</span> <span class="tag ${source.kind === "demo" ? "demo" : ""}">${escapeHtml(source.kind)}</span>${source.streaming ? '<span class="tag realtime">stream</span>' : ""}</div>
     <span class="source-meta">${source.quote_count} котировок${source.finished_at ? ` · ${escapeHtml(formatStart(source.finished_at))}` : ""}</span>
-    <span class="source-status ${source.status === "error" ? "error" : ""}" title="${escapeHtml(source.error || "")}">${escapeHtml(source.status)}</span>
+    <span class="source-status ${source.status === "error" ? "error" : ""}" title="${escapeHtml(source.error || source.worker?.error || "")}">${escapeHtml(source.worker?.state || source.status)}</span>
   </div>`).join("");
 }
 async function loadAll() {

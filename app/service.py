@@ -17,7 +17,7 @@ CacheKey = tuple[str, str, str, str]
 
 
 class ScannerService:
-    def __init__(self, repository: QuoteRepository, sources: list[QuoteSource], max_quote_age_seconds: int = 300):
+    def __init__(self, repository: QuoteRepository, sources: list[QuoteSource], max_quote_age_seconds: int = 300, collection_max_parallel: int = 4, collection_enabled: bool = False):
         self.repository = repository
         self.sources = {source.name: source for source in sources}
         self.engine = ArbitrageEngine()
@@ -28,7 +28,12 @@ class ScannerService:
         self._event_cache: dict[str, set[CacheKey]] = defaultdict(set)
         self._ingest_lock = asyncio.Lock()
         self._source_locks = {name: asyncio.Lock() for name in self.sources}
+        self._collection_semaphore = asyncio.Semaphore(max(1, collection_max_parallel))
+        self._host_locks: dict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
+        self._stream_states: dict[str, dict] = {}
         self._external_locks: dict[str, asyncio.Lock] = defaultdict(asyncio.Lock)
+        self.max_collection_parallel = max(1, collection_max_parallel)
+        self.collection_enabled = collection_enabled
         self.metrics = {
             "batches_processed": 0,
             "quotes_processed": 0,
@@ -179,15 +184,25 @@ class ScannerService:
         if getattr(source, "bootstrap_before_stream", False):
             await self._refresh_one(source_name)
         attempt = 0
+        host = getattr(source, "host", source_name)
         while True:
             try:
-                async for batch in source.stream_batches():
-                    await self.apply_batch(batch)
-                    attempt = 0
+                async with self._collection_semaphore, self._host_locks[host]:
+                    self._stream_states[source_name] = {"state": "running", "last_batch_at": self._stream_states.get(source_name, {}).get("last_batch_at"), "error": None}
+                    async for batch in source.stream_batches():
+                        await self.apply_batch(batch)
+                        self._stream_states[source_name]["last_batch_at"] = datetime.now(UTC).isoformat()
+                        attempt = 0
+                self._stream_states[source_name]["state"] = "reconnecting"
                 attempt += 1
             except asyncio.CancelledError:
+                self._stream_states[source_name]["state"] = "stopped"
                 raise
             except Exception as error:
+                self._stream_states[source_name] = {
+                    "state": "error", "last_batch_at": self._stream_states.get(source_name, {}).get("last_batch_at"),
+                    "error": f"{type(error).__name__}: {error}",
+                }
                 attempt += 1
                 self.repository.record_source_error(source_name, f"{type(error).__name__}: {error}")
             await asyncio.sleep(min(30, 2 ** min(attempt, 5)))
@@ -246,7 +261,9 @@ class ScannerService:
                 "name": name,
                 "kind": "demo" if source.is_demo else "live",
                 "enabled": True,
-                "streaming": hasattr(source, "stream_batches"),
+                "streaming": getattr(source, "stream_autostart", False),
+                "stream_supported": hasattr(source, "stream_batches"),
+                "worker": self._stream_states.get(name, {"state": "idle", "last_batch_at": None, "error": None}),
                 **states.get(name, {"status": "never_run", "finished_at": None, "quote_count": 0, "error": None}),
             }
             for name, source in self.sources.items()
@@ -264,4 +281,9 @@ class ScannerService:
             "opportunity_count": len(self._cache),
             "stream_version": self.broker.version,
             "realtime": self.metrics,
+            "collection": {
+                "enabled": self.collection_enabled,
+                "max_parallel": self.max_collection_parallel,
+                "active_workers": sum(1 for state in self._stream_states.values() if state["state"] == "running"),
+            },
         }

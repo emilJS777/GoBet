@@ -68,6 +68,19 @@ uvicorn app.main:app
 
 `DEMO_AUTOLOAD=false` полностью удаляет DemoBook из активной базы. Для армянских production sites нужен разрешённый регион или официальный прямой доступ; текущий workspace получает region blocks от нескольких контор. Подробный протокол, ограничения и настройка: [docs/direct-collectors.md](docs/direct-collectors.md).
 
+## Autonomous collection mode
+
+Фоновый сбор включается одним master switch:
+
+```bash
+export AUTONOMOUS_COLLECTION_ENABLED=true
+export COLLECTION_SOURCES='cloudbet,stake'
+export COLLECTION_MAX_PARALLEL=4
+export COLLECTION_SOURCE_PARALLELISM=4
+```
+
+Cloudbet и Stake скачивают competitions/fixtures параллельно и передают каждый ответ в движок по мере готовности. `DIRECT_COLLECTORS_JSON` добавляет десятки documented JSON sources конфигурацией: endpoint, mapping, env-based API key, robots/permission checks и raw snapshots. Неизвестные рынки не угадываются. Схема и пример: [docs/direct-collectors.md](docs/direct-collectors.md).
+
 ## Odds-API.io: десятки букмекеров и realtime
 
 ```bash

@@ -49,6 +49,11 @@ class Settings:
     stake_max_tournaments: int = 20
     stake_poll_interval_seconds: int = 15
     stake_stream_enabled: bool = True
+    autonomous_collection_enabled: bool = False
+    collection_sources: tuple[str, ...] = ()
+    collection_max_parallel: int = 4
+    collection_source_parallelism: int = 4
+    direct_collectors_json: str = "[]"
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -84,4 +89,9 @@ class Settings:
             stake_max_tournaments=int(os.getenv("STAKE_MAX_TOURNAMENTS", "20")),
             stake_poll_interval_seconds=int(os.getenv("STAKE_POLL_INTERVAL_SECONDS", "15")),
             stake_stream_enabled=_as_bool(os.getenv("STAKE_STREAM_ENABLED"), True),
+            autonomous_collection_enabled=_as_bool(os.getenv("AUTONOMOUS_COLLECTION_ENABLED"), False),
+            collection_sources=_csv(os.getenv("COLLECTION_SOURCES", "")),
+            collection_max_parallel=int(os.getenv("COLLECTION_MAX_PARALLEL", "4")),
+            collection_source_parallelism=int(os.getenv("COLLECTION_SOURCE_PARALLELISM", "4")),
+            direct_collectors_json=os.getenv("DIRECT_COLLECTORS_JSON", "[]"),
         )

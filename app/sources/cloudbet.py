@@ -9,6 +9,7 @@ import httpx
 
 from ..config import Settings
 from ..models import Board, Quote, QuoteBatch
+from .concurrency import as_completed_bounded
 from ..normalization import normalize_outcome
 
 API_BASE = "https://sports-api.cloudbet.com/pub/v2/odds"
@@ -71,6 +72,7 @@ def _params(value: str, key: str) -> str | None:
 class CloudbetSource:
     name = "cloudbet"
     bookmaker = "Cloudbet"
+    host = "sports-api.cloudbet.com"
     is_demo = False
     snapshot_mode = "delta"
 
@@ -81,6 +83,7 @@ class CloudbetSource:
         self.sports = settings.cloudbet_sports
         self.max_competitions = settings.cloudbet_max_competitions
         self.poll_interval = max(1, settings.cloudbet_poll_interval_seconds)
+        self.parallelism = max(1, settings.collection_source_parallelism)
         self.stream_autostart = settings.cloudbet_stream_enabled
         self.transport = transport
         self.raw_repository = raw_repository
@@ -171,9 +174,15 @@ class CloudbetSource:
                 if self.max_competitions > 0:
                     competitions = competitions[: self.max_competitions]
                 seen_boards: set[Board] = set()
-                for competition_info, sport_info in competitions:
+
+                def competition_task(competition_info, sport_info):
                     competition = {**competition_info, **sport_info}
-                    payload = await self._get(client, f"/competitions/{competition_info['key']}")
+                    async def fetch_competition():
+                        return competition, await self._get(client, f"/competitions/{competition_info['key']}")
+                    return fetch_competition
+
+                factories = [competition_task(info, sport_info) for info, sport_info in competitions]
+                async for competition, payload in as_completed_bounded(factories, self.parallelism):
                     received_at = datetime.now(UTC)
                     for event in payload.get("events", []):
                         event_id = str(event.get("id"))

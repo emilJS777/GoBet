@@ -62,3 +62,77 @@ Staging TotoGaming не используется как production-источн�
 ## Расширение списка
 
 Новый букмекер добавляется как `QuoteSource` с `fetch_batches`/`stream_batches`, а не меняет расчётный движок. Для десятков контор запускайте независимые collectors параллельно, соблюдая rate limits и условия каждого источника. Для production с большим числом sources следующим этапом нужны выделенные collector workers и общая event log очередь.
+
+
+## Autonomous collection mode
+
+Master switch включает фоновых workers только для выбранных источников:
+
+```bash
+export AUTONOMOUS_COLLECTION_ENABLED=true
+export COLLECTION_SOURCES='cloudbet,stake'
+export COLLECTION_MAX_PARALLEL=4
+export COLLECTION_SOURCE_PARALLELISM=4
+```
+
+- `COLLECTION_MAX_PARALLEL` — одновременно активные source workers во всём приложении.
+- `COLLECTION_SOURCE_PARALLELISM` — HTTP competitions/fixtures внутри одного источника.
+- `COLLECTION_SOURCES` — необязательный allowlist; пустое значение означает все настроенные источники.
+- `as_completed_bounded` передаёт каждый ответ в движок сразу после готовности, не ожидая остальные запросы.
+- Per-source locks исключают дублирующиеся polls; per-host locks и semaphore ограничивают нагрузку и memory/task count.
+- Worker states (`idle/running/reconnecting/error/stopped`) видны в `/api/v1/sources` и UI. `/api/v1/health.collection` содержит enabled/max_parallel/active_workers.
+
+Если master выключен, sources можно обновить вручную через `/api/v1/refresh`, но бесконечный polling/stream не запускается.
+
+## Десятки источников через DIRECT_COLLECTORS_JSON
+
+Для documented JSON API нового букмекера не нужен отдельный Python connector. Конфигурация содержит URL, headers/params и mapping события. Секреты задаются только как `${ENV_VAR_NAME}`, не литералом JSON.
+
+Пример одного элемента массива (в `DIRECT_COLLECTORS_JSON` записывается компактный JSON):
+
+```json
+[
+  {
+    "name": "book-1",
+    "bookmaker": "Bookmaker One",
+    "url": "https://bookmaker.example.com/api/events",
+    "headers": {"X-API-KEY": "${BOOKMAKER_ONE_KEY}"},
+    "params": {"lang": "en"},
+    "permission_confirmed": true,
+    "respect_robots": true,
+    "poll_interval_seconds": 15,
+    "stream_enabled": true,
+    "max_events": 100,
+    "mapping": {
+      "events": "events",
+      "event_id": "id",
+      "home": "home",
+      "away": "away",
+      "start": "startTime",
+      "sport": "sport",
+      "league": "league",
+      "markets": "markets",
+      "market_name": "_key",
+      "outcomes": "selections",
+      "outcome_name": "name",
+      "odds": "price",
+      "line": "line",
+      "updated_at": "updatedAt",
+      "market_map": {"moneyline": "moneyline_3way", "totals": "totals"},
+      "outcome_map": {"1": "home", "X": "draw", "2": "away", "Over": "over", "Under": "under"}
+    }
+  }
+]
+```
+
+Правила:
+
+1. URL только HTTPS без userinfo; `permission_confirmed=true` обязателен.
+2. Robots проверяется до первого запроса. Disallow/invalid robots останавливает collector. Для официального API условия документации всё равно проверяются отдельно.
+3. `market_map` обязателен — неизвестные рынки не угадываются. `outcome_map` использует canonical outcomes движка.
+4. `events`, `markets`, `outcomes` могут быть list либо object map; вложенные fields записываются как `data.event.home`.
+5. Ответ ограничен 5 MB; последний JSON сохраняется в raw snapshots. Query secrets не включаются в raw endpoint/status/errors.
+6. Generic source считается complete snapshot. Пустой успешный snapshot очищает только этот источник; failed snapshot сохраняет предыдущие данные.
+7. Для десятков sources добавляйте элементы массива и увеличивайте parallelism постепенно с учётом rate limits и памяти, а не одновременным запуском всех запросов.
+
+Browser scraping специально не включён в hot path: он медленнее и менее стабилен. Для сайтов без API нужен отдельный разрешённый browser adapter с ограниченным числом workers и явными селекторами; текущий режим предпочитает official/documented JSON.
