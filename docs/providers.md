@@ -44,3 +44,12 @@
 - The Odds API: batch адаптер реализован, но live ответ не проверялся без ключа.
 - OddsRelay Vbet page: https://oddsrelay.io/bookmakers/vbet — указано UK/Ireland, не Армения.
 - Universal licensed feed: защищённый snapshot/incremental endpoint для официального партнёрского потока.
+
+
+## Прямые официальные collectors добавлены после проверки
+
+- Cloudbet Feed API: https://docs.cloudbet.com/?urls.primaryName=Feed — реализован direct source с sequence/delta и raw snapshots.
+- Stake Sports Data API: https://docs-odds-data.stake.com/ — реализован direct source с updatedAt/delta и raw snapshots.
+- Официальные ключи букмекеров требуются, но покупать агрегированный фид не нужно. Реальный production ответ без ключей не проверялся: Cloudbet без ключа возвращает 401.
+- TotoGaming production: HTTP 451 в регионе workspace; staging не считается live-источником.
+- Pinnacle guest API: Cloudflare 403; официальный bespoke API доступен по заявке/на своих условиях.

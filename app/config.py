@@ -39,6 +39,16 @@ class Settings:
     odds_api_io_status: str = "prematch"
     odds_api_io_stream_enabled: bool = True
     armenia_bookmakers: tuple[str, ...] = ()
+    cloudbet_api_key: str | None = None
+    cloudbet_sports: tuple[str, ...] = ("soccer", "basketball", "tennis")
+    cloudbet_max_competitions: int = 20
+    cloudbet_poll_interval_seconds: int = 60
+    cloudbet_stream_enabled: bool = True
+    stake_api_key: str | None = None
+    stake_sports: tuple[str, ...] = ("soccer", "basketball", "tennis")
+    stake_max_tournaments: int = 20
+    stake_poll_interval_seconds: int = 15
+    stake_stream_enabled: bool = True
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -64,4 +74,14 @@ class Settings:
             odds_api_io_status=os.getenv("ODDS_API_IO_STATUS", "prematch"),
             odds_api_io_stream_enabled=_as_bool(os.getenv("ODDS_API_IO_STREAM_ENABLED"), True),
             armenia_bookmakers=_csv(os.getenv("ARMENIA_BOOKMAKERS", "")),
+            cloudbet_api_key=os.getenv("CLOUDBET_API_KEY") or None,
+            cloudbet_sports=_csv(os.getenv("CLOUDBET_SPORTS", "soccer,basketball,tennis")),
+            cloudbet_max_competitions=int(os.getenv("CLOUDBET_MAX_COMPETITIONS", "20")),
+            cloudbet_poll_interval_seconds=int(os.getenv("CLOUDBET_POLL_INTERVAL_SECONDS", "60")),
+            cloudbet_stream_enabled=_as_bool(os.getenv("CLOUDBET_STREAM_ENABLED"), True),
+            stake_api_key=os.getenv("STAKE_API_KEY") or None,
+            stake_sports=_csv(os.getenv("STAKE_SPORTS", "soccer,basketball,tennis")),
+            stake_max_tournaments=int(os.getenv("STAKE_MAX_TOURNAMENTS", "20")),
+            stake_poll_interval_seconds=int(os.getenv("STAKE_POLL_INTERVAL_SECONDS", "15")),
+            stake_stream_enabled=_as_bool(os.getenv("STAKE_STREAM_ENABLED"), True),
         )

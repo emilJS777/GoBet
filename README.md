@@ -55,6 +55,19 @@ pytest
 node --check app/static/app.js
 ```
 
+## Собственные данные без платного агрегатора
+
+Реализованы два официальных direct collectors: **Cloudbet** и **Stake Sports Data API**. Они обращаются напрямую к букмекерам, сохраняют normalized quotes и последние raw JSON snapshots в нашей SQLite и передают изменения в realtime-движок. Платные агрегаторы не обязательны.
+
+```bash
+export CLOUDBET_API_KEY='...'
+export STAKE_API_KEY='...'
+export DEMO_AUTOLOAD=false
+uvicorn app.main:app
+```
+
+`DEMO_AUTOLOAD=false` полностью удаляет DemoBook из активной базы. Для армянских production sites нужен разрешённый регион или официальный прямой доступ; текущий workspace получает region blocks от нескольких контор. Подробный протокол, ограничения и настройка: [docs/direct-collectors.md](docs/direct-collectors.md).
+
 ## Odds-API.io: десятки букмекеров и realtime
 
 ```bash

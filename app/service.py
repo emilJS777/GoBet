@@ -130,9 +130,10 @@ class ScannerService:
                     seen.update(quote_key(quote) for quote in batch.quotes)
                     received += len(batch.quotes)
                     await self.apply_batch(batch)
-                self.repository.prune_source(name, seen)
-                affected = self.index.remove_keys(previous - seen)
-                self._recalculate_many(affected)
+                if getattr(source, "snapshot_mode", "complete") == "complete":
+                    self.repository.prune_source(name, seen)
+                    affected = self.index.remove_keys(previous - seen)
+                    self._recalculate_many(affected)
                 count = self.repository.record_source_success(name)
                 return {"source": name, "status": "ok", "quote_count": count, "received": received, "error": None}
             except Exception as error:
@@ -257,7 +258,8 @@ class ScannerService:
             "time": datetime.now(UTC).isoformat(),
             "quote_count": self.index.quote_count,
             "event_count": len(self.index.states),
-            "live_sources_enabled": any(not source.is_demo for source in self.sources.values()),
+            "live_sources_enabled": any(quote.source != "demo" for quote in self.index.all_quotes()),
+            "live_sources_configured": any(not source.is_demo for source in self.sources.values()),
             "demo_enabled": "demo" in self.sources,
             "opportunity_count": len(self._cache),
             "stream_version": self.broker.version,

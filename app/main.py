@@ -21,9 +21,11 @@ from .models import Opportunity, Quote, quote_key
 from .normalization import normalize_outcome
 from .repository import QuoteRepository
 from .service import ScannerService
+from .sources.cloudbet import CloudbetSource
 from .sources.demo import DemoSource
 from .sources.odds_api import TheOddsApiSource
 from .sources.odds_api_io import OddsApiIoSource
+from .sources.stake import StakeSource
 
 BASE_DIR = Path(__file__).resolve().parent
 
@@ -125,11 +127,17 @@ def serialize_opportunity(item: Opportunity, now: datetime) -> dict:
 def create_app(settings: Settings | None = None, catalog=None) -> FastAPI:
     settings = settings or Settings.from_env()
     repository = QuoteRepository(settings.database_path)
-    sources = [DemoSource()]
+    sources = [DemoSource()] if settings.demo_autoload else []
+    if not settings.demo_autoload:
+        repository.delete_source("demo")
     if settings.odds_api_key:
         sources.append(TheOddsApiSource(settings))
     if settings.odds_api_io_key:
         sources.append(OddsApiIoSource(settings))
+    if settings.cloudbet_api_key:
+        sources.append(CloudbetSource(settings, raw_repository=repository))
+    if settings.stake_api_key:
+        sources.append(StakeSource(settings, raw_repository=repository))
     service = ScannerService(repository, sources, settings.max_quote_age_seconds)
 
     @asynccontextmanager
@@ -239,6 +247,11 @@ def create_app(settings: Settings | None = None, catalog=None) -> FastAPI:
                 "market": market,
             },
         }
+
+    @application.get("/api/v1/collectors/raw-status")
+    def collector_raw_status() -> dict:
+        items = repository.raw_snapshot_status()
+        return {"items": items, "count": len(items)}
 
     @application.get("/api/v1/bookmakers/catalog")
     async def bookmaker_catalog(

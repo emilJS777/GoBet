@@ -1,12 +1,17 @@
 import asyncio
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 from app.models import Board, QuoteBatch
 from app.repository import QuoteRepository
 from app.service import ScannerService
 from app.sources.demo import DemoSource
-from test_arbitrage import NOW, quote
+from test_arbitrage import quote as make_quote
+
+
+def quote(*args, **kwargs):
+    kwargs["collected_at"] = datetime.now(UTC)
+    return make_quote(*args, **kwargs)
 
 
 def service_for(tmp_path):
@@ -90,7 +95,7 @@ def test_out_of_order_incremental_quote_cannot_override_newer_price(tmp_path):
             quote("A", "home", "2.10", source="feed"),
             quote("B", "away", "2.10", source="feed"),
         ])
-        old = quote("A", "home", "1.80", source="feed", collected_at=NOW - timedelta(minutes=1))
+        old = make_quote("A", "home", "1.80", source="feed", collected_at=datetime.now(UTC) - timedelta(minutes=1))
         await service.ingest_incremental([old])
         current = next(quote for quote in service.index.all_quotes() if quote.bookmaker == "A")
         assert current.odds == Decimal("2.10")
@@ -99,5 +104,35 @@ def test_out_of_order_incremental_quote_cannot_override_newer_price(tmp_path):
         )
         assert len(opportunities) == 1
         assert opportunities[0].roi_percent == Decimal("5.00")
+
+    asyncio.run(run())
+
+
+def test_delta_refresh_does_not_prune_unchanged_events(tmp_path):
+    class DeltaSource:
+        name = "delta"
+        is_demo = False
+        snapshot_mode = "delta"
+
+        def __init__(self):
+            self.calls = 0
+
+        async def fetch_batches(self):
+            self.calls += 1
+            if self.calls == 1:
+                yield QuoteBatch((
+                    quote("A", "home", "2.10", source="delta"),
+                    quote("B", "away", "2.10", source="delta"),
+                ), replace_boards=True)
+
+    async def run():
+        repository = QuoteRepository(str(tmp_path / "delta.db"))
+        source = DeltaSource()
+        service = ScannerService(repository, [source])
+        await service.refresh("delta")
+        assert repository.quote_count() == 2
+        await service.refresh("delta")
+        assert repository.quote_count() == 2
+        assert service.index.quote_count == 2
 
     asyncio.run(run())

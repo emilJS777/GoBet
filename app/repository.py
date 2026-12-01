@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import sqlite3
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -55,6 +56,13 @@ class QuoteRepository:
                     quote_count INTEGER NOT NULL DEFAULT 0,
                     error TEXT
                 );
+                CREATE TABLE IF NOT EXISTS raw_snapshots (
+                    source TEXT NOT NULL,
+                    endpoint TEXT NOT NULL,
+                    received_at TEXT NOT NULL,
+                    payload TEXT NOT NULL,
+                    PRIMARY KEY (source, endpoint)
+                );
                 """
             )
 
@@ -106,6 +114,33 @@ class QuoteRepository:
                 (source, finished_at, len(values)),
             )
         return len(values)
+
+    def save_raw_snapshot(self, source: str, endpoint: str, payload: dict | list) -> None:
+        serialized = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+        with self._connect() as connection:
+            connection.execute(
+                """
+                INSERT INTO raw_snapshots(source, endpoint, received_at, payload)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT(source, endpoint) DO UPDATE SET
+                    received_at = excluded.received_at, payload = excluded.payload
+                """,
+                (source, endpoint, datetime.now(UTC).isoformat(), serialized),
+            )
+
+    def raw_snapshot_status(self) -> list[dict]:
+        with self._connect() as connection:
+            rows = connection.execute(
+                "SELECT source, endpoint, received_at, LENGTH(payload) AS payload_bytes FROM raw_snapshots ORDER BY source, endpoint"
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def delete_source(self, source: str) -> int:
+        with self._connect() as connection:
+            deleted = connection.execute("DELETE FROM quotes WHERE source = ?", (source,)).rowcount
+            connection.execute("DELETE FROM source_runs WHERE source = ?", (source,))
+            connection.execute("DELETE FROM raw_snapshots WHERE source = ?", (source,))
+        return deleted
 
     def record_source_error(self, source: str, error: str) -> None:
         with self._connect() as connection:
