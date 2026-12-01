@@ -1,6 +1,6 @@
 const byId = (id) => document.getElementById(id);
 const state = {
-  opportunities: [], health: null, events: [], bookmakers: [],
+  opportunities: [], health: null, events: [], bookmakers: [], liveQuotes: [],
   requestVersion: 0, stream: null, streamConnected: false, streamRetry: 0,
   liveTimer: null, catalogVersion: 0,
 };
@@ -125,6 +125,10 @@ function renderOpportunities() {
   byId("bestRoi").textContent = items.length ? `+${Math.max(...items.map((item) => item.roi_percent)).toFixed(2)}%` : "—";
   byId("tableWrap").hidden = items.length === 0;
   byId("emptyState").hidden = items.length !== 0;
+  if (!items.length && state.health?.quote_count > 0) {
+    byId("emptyState").querySelector("h3").textContent = "Вилки сейчас не найдены";
+    byId("emptyState").querySelector("p").textContent = "Источники передают настоящие текущие котировки. Они отображаются ниже, а сканер продолжает искать арбитраж.";
+  }
   byId("opportunitiesBody").innerHTML = items.map((item) => {
     const oldestQuote = Math.max(...item.legs.map((leg) => leg.age_seconds));
     const profitClass = item.risk_free_after_rounding ? "" : " negative";
@@ -179,23 +183,41 @@ function renderSources(sources) {
     <span class="source-status ${source.status === "error" ? "error" : ""}" title="${escapeHtml(source.error || source.worker?.error || "")}">${escapeHtml(source.worker?.state || source.status)}</span>
   </div>`).join("");
 }
+function renderLiveQuotes() {
+  byId("liveQuotesStatus").textContent = `${state.liveQuotes.length} котировок · live`;
+  byId("liveQuotesBody").innerHTML = state.liveQuotes.map((quote) => {
+    const event = { home_team: quote.home_team, away_team: quote.away_team };
+    const item = { ...quote, event };
+    const age = Math.max(0, Math.floor((Date.now() - new Date(quote.collected_at).getTime()) / 1000));
+    return `<tr>
+      <td><div class="event-name">${escapeHtml(quote.home_team)} <span class="micro">—</span> ${escapeHtml(quote.away_team)}</div><div class="league">${escapeHtml(sportLabel(quote.sport))} · ${escapeHtml(quote.league)}</div></td>
+      <td><div class="market-name">${escapeHtml(marketLabel(quote))}</div><div>${escapeHtml(outcomeLabel({ outcome: quote.outcome }, item))}</div></td>
+      <td><span class="quote-odd">${odds(quote.odds)}</span></td>
+      <td>${escapeHtml(quote.bookmaker)}${quote.is_demo ? '<span class="tag demo">demo</span>' : '<span class="tag">live</span>'}</td>
+      <td><time class="start-value" datetime="${escapeHtml(quote.starts_at)}">${escapeHtml(formatStart(quote.starts_at))}</time><div class="freshness">${formatAge(age)}</div></td>
+    </tr>`;
+  }).join("");
+}
+
 async function loadAll() {
   const version = ++state.requestVersion;
   byId("loadingLabel").textContent = "Загрузка…";
   byId("errorBanner").hidden = true;
   try {
-    const [health, opportunities, bookmakers, sources, events] = await Promise.all([
+    const [health, opportunities, bookmakers, sources, events, liveQuotes] = await Promise.all([
       fetchJson("/api/v1/health"), fetchJson(`/api/v1/opportunities?${opportunityParams()}`),
       fetchJson("/api/v1/bookmakers"), fetchJson("/api/v1/sources"), fetchJson("/api/v1/events"),
+      fetchJson("/api/v1/quotes?market=moneyline_3way&limit=50"),
     ]);
     if (version !== state.requestVersion) return;
     state.opportunities = opportunities.items;
     state.events = events.items;
     state.bookmakers = bookmakers.items;
+    state.liveQuotes = liveQuotes.items;
     updateHealth(health);
     byId("bookmakerCount").textContent = String(bookmakers.count);
     byId("loadingLabel").textContent = `${opportunities.count} результатов · ${state.streamConnected ? "live" : "poll"}`;
-    renderFilters(); renderOpportunities(); renderSources(sources);
+    renderFilters(); renderOpportunities(); renderSources(sources); renderLiveQuotes();
   } catch (error) {
     if (version !== state.requestVersion) return;
     byId("loadingLabel").textContent = "Ошибка";
@@ -206,19 +228,22 @@ async function loadAll() {
 async function loadLiveOpportunities() {
   const version = ++state.requestVersion;
   try {
-    const [health, opportunities, bookmakers, events] = await Promise.all([
+    const [health, opportunities, bookmakers, events, liveQuotes] = await Promise.all([
       fetchJson("/api/v1/health"), fetchJson(`/api/v1/opportunities?${opportunityParams()}`),
       fetchJson("/api/v1/bookmakers"), fetchJson("/api/v1/events"),
+      fetchJson("/api/v1/quotes?market=moneyline_3way&limit=50"),
     ]);
     if (version !== state.requestVersion) return;
     state.opportunities = opportunities.items;
     state.bookmakers = bookmakers.items;
     state.events = events.items;
+    state.liveQuotes = liveQuotes.items;
     updateHealth(health);
     byId("bookmakerCount").textContent = String(bookmakers.count);
     byId("loadingLabel").textContent = `${opportunities.count} результатов · live`;
     renderFilters();
     renderOpportunities();
+    renderLiveQuotes();
   } catch { /* periodic full reload will surface a persistent error */ }
 }
 function scheduleLiveReload() {

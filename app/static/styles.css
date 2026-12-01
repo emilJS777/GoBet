@@ -159,3 +159,13 @@ footer span { flex: 1; }
 .catalog-book .armenia-state { grid-column: 1 / -1; color: var(--muted); font-size: 9px; }
 .catalog-book .armenia-state.verified { color: var(--accent); }
 @media (max-width: 800px) { .catalog-controls { grid-template-columns: 1fr; } }
+
+.live-quotes-panel { margin-bottom: 22px; }
+.live-quotes-table { font-size: 11px; }
+.live-quotes-table th:nth-child(1) { width: 28%; }
+.live-quotes-table th:nth-child(2) { width: 25%; }
+.live-quotes-table th:nth-child(3) { width: 12%; }
+.live-quotes-table th:nth-child(4) { width: 16%; }
+.live-quotes-table th:nth-child(5) { width: 19%; }
+.live-quotes-table td { padding: 11px 9px; }
+.live-quotes-table .quote-odd { color: var(--accent); font-size: 15px; font-weight: 800; }

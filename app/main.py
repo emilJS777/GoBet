@@ -127,6 +127,27 @@ def serialize_opportunity(item: Opportunity, now: datetime) -> dict:
     }
 
 
+def serialize_quote(quote: Quote) -> dict:
+    return {
+        "source": quote.source,
+        "bookmaker": quote.bookmaker,
+        "source_event_id": quote.source_event_id,
+        "sport": quote.sport,
+        "league": quote.league,
+        "home_team": quote.home_team,
+        "away_team": quote.away_team,
+        "starts_at": quote.starts_at.isoformat(),
+        "market": quote.market,
+        "outcome": quote.outcome,
+        "odds": float(quote.odds),
+        "line": None if quote.line is None else float(quote.line),
+        "period": quote.period,
+        "collected_at": quote.collected_at.isoformat(),
+        "is_demo": quote.source == "demo",
+        "url": quote.url,
+    }
+
+
 def create_app(settings: Settings | None = None, catalog=None) -> FastAPI:
     settings = settings or Settings.from_env()
     repository = QuoteRepository(settings.database_path)
@@ -314,6 +335,16 @@ def create_app(settings: Settings | None = None, catalog=None) -> FastAPI:
             "offset": offset, "limit": limit,
             "armenia_note": "Provider listing does not prove access or legality in Armenia. Configure only independently verified bookmakers.",
         }
+
+    @application.get("/api/v1/quotes")
+    def latest_quotes(
+        market: str | None = Query(default=None, max_length=100),
+        sport: str | None = Query(default=None, max_length=100),
+        bookmaker: str | None = Query(default=None, max_length=120),
+        limit: int = Query(default=100, ge=1, le=500),
+    ) -> dict:
+        items = service.latest_quotes(market=market, sport=sport, bookmaker=bookmaker, limit=limit)
+        return {"items": [serialize_quote(quote) for quote in items], "count": len(items)}
 
     @application.get("/api/v1/events")
     def events() -> dict:

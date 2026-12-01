@@ -268,6 +268,23 @@ class ScannerService:
             for group in sorted(groups, key=lambda item: item.starts_at)
         ]
 
+    def latest_quotes(
+        self,
+        *,
+        market: str | None = None,
+        sport: str | None = None,
+        bookmaker: str | None = None,
+        limit: int = 100,
+    ) -> list[Quote]:
+        quotes = self.index.all_quotes()
+        if market:
+            quotes = [quote for quote in quotes if quote.market == market]
+        if sport:
+            quotes = [quote for quote in quotes if quote.sport.casefold() == sport.casefold()]
+        if bookmaker:
+            quotes = [quote for quote in quotes if quote.bookmaker.casefold() == bookmaker.casefold()]
+        return sorted(quotes, key=lambda quote: quote.collected_at, reverse=True)[:limit]
+
     def sources_status(self) -> list[dict]:
         states = self.repository.source_states()
         return [

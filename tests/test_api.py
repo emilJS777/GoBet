@@ -144,3 +144,18 @@ def test_incremental_ingest_pushes_websocket_update(tmp_path):
                 assert update["type"] == "opportunities_changed"
                 assert update["affected_markets"] == 1
             assert client.get("/api/v1/opportunities").json()["count"] == 1
+
+
+def test_latest_quotes_exposes_real_quote_fields(tmp_path):
+    with client_for(tmp_path) as client:
+        response = client.get("/api/v1/quotes", params={"market": "moneyline_3way", "limit": 5})
+        assert response.status_code == 200
+        payload = response.json()
+        assert payload["count"] == 5
+        first = payload["items"][0]
+        assert first["bookmaker"].startswith("DemoBook")
+        assert first["home_team"]
+        assert first["away_team"]
+        assert first["odds"] > 1
+        assert first["market"] == "moneyline_3way"
+        assert first["is_demo"] is True
