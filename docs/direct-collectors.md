@@ -186,3 +186,9 @@ For both public sources set `AUTONOMOUS_COLLECTION_ENABLED=true` and `DEMO_AUTOL
 - **BC.Game** — Betby `api-k-c7818b61-623.sptpub.com` with the same compact schema as Roobet and authoritative `/markets/en`.
 
 These are real production responses without an aggregator key. Sources are enabled independently and run in the same bounded incremental engine.
+
+
+## Rate limiting in production
+
+- Matchbook page size is capped at 20 events to keep the response small and avoid the 5 MB guard.
+- Smarkets uses at most 5 events / 5 markets and a 60-second poll interval to avoid HTTP 429. Other collectors use shorter intervals only where the provider allows them.
