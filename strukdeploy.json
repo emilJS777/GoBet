@@ -1,0 +1,15 @@
+{
+  "port": 8000,
+  "subdomain": "gobet",
+  "env": [
+    "DATABASE_PATH",
+    "DEMO_AUTOLOAD",
+    "MAX_QUOTE_AGE_SECONDS",
+    "ODDS_API_KEY",
+    "ODDS_API_IO_KEY",
+    "ODDS_API_IO_BOOKMAKERS",
+    "ODDS_API_IO_STREAM_ENABLED",
+    "INGEST_TOKEN"
+  ],
+  "dockerfile": "Dockerfile"
+}

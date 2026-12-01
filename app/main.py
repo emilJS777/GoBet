@@ -1,0 +1,345 @@
+from __future__ import annotations
+
+import asyncio
+import hmac
+import sqlite3
+from contextlib import asynccontextmanager, suppress
+from datetime import UTC, datetime
+from decimal import Decimal
+from pathlib import Path
+
+from fastapi import Body, FastAPI, Header, HTTPException, Query, WebSocket, WebSocketDisconnect
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+from .arbitrage import REQUIRED_OUTCOMES
+from .catalog import OddsApiIoBookmakerCatalog
+from .config import Settings
+from .markets import line_required, outcomes_for_market
+from .models import Opportunity, Quote, quote_key
+from .normalization import normalize_outcome
+from .repository import QuoteRepository
+from .service import ScannerService
+from .sources.demo import DemoSource
+from .sources.odds_api import TheOddsApiSource
+from .sources.odds_api_io import OddsApiIoSource
+
+BASE_DIR = Path(__file__).resolve().parent
+
+
+class QuoteInput(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    bookmaker: str = Field(min_length=1, max_length=120)
+    source_event_id: str = Field(min_length=1, max_length=200)
+    sport: str = Field(min_length=1, max_length=100)
+    league: str = Field(min_length=1, max_length=160)
+    home_team: str = Field(min_length=1, max_length=160)
+    away_team: str = Field(min_length=1, max_length=160)
+    starts_at: datetime
+    market: str = Field(min_length=1, max_length=100)
+    outcome: str = Field(min_length=1, max_length=60)
+    odds: Decimal = Field(gt=1, le=100000)
+    line: Decimal | None = None
+    period: str = Field(default="full_time", min_length=1, max_length=50)
+    collected_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
+    url: str | None = Field(default=None, max_length=1000)
+
+    @field_validator("starts_at", "collected_at")
+    @classmethod
+    def aware_timestamp(cls, value: datetime) -> datetime:
+        if value.tzinfo is None:
+            raise ValueError("timestamp must include a timezone")
+        return value
+
+    @model_validator(mode="after")
+    def validate_market(self) -> "QuoteInput":
+        self.outcome = normalize_outcome(self.outcome)
+        required = outcomes_for_market(self.market)
+        if not required:
+            raise ValueError(f"market {self.market!r} has no verified settlement model")
+        if self.outcome not in required:
+            raise ValueError(f"outcome {self.outcome!r} is invalid for {self.market}")
+        if line_required(self.market) and self.line is None:
+            raise ValueError("line is required for this market")
+        if self.market == "european_handicap" and self.line is not None and self.line != self.line.to_integral_value():
+            raise ValueError("european_handicap requires an integer line")
+        return self
+
+    def to_quote(self, source: str) -> Quote:
+        return Quote(source=source, **self.model_dump())
+
+
+def serialize_opportunity(item: Opportunity, now: datetime) -> dict:
+    return {
+        "id": item.id,
+        "event": {
+            "key": item.event_key,
+            "sport": item.sport,
+            "league": item.league,
+            "home_team": item.home_team,
+            "away_team": item.away_team,
+            "starts_at": item.starts_at.isoformat(),
+        },
+        "market": item.market,
+        "period": item.period,
+        "line": None if item.line is None else float(item.line),
+        "inverse_sum": float(item.inverse_sum),
+        "overround_percent": float(item.inverse_sum * 100),
+        "roi_percent": float(item.roi_percent),
+        "bank": float(item.bank),
+        "theoretical_profit": float(item.theoretical_profit),
+        "minimum_return": float(item.minimum_return),
+        "profit_after_rounding": float(item.profit_after_rounding),
+        "maximum_return": float(item.maximum_return),
+        "max_theoretical_profit": float(item.max_theoretical_profit),
+        "risk_free_after_rounding": item.risk_free_after_rounding,
+        "settlement": item.settlement,
+        "scenario_returns": [
+            {"name": scenario.name, "return_amount": float(scenario.return_amount), "profit": float(scenario.profit)}
+            for scenario in item.scenario_returns
+        ],
+        "guaranteed_after_rounding": item.guaranteed_after_rounding,
+        "is_stale": item.is_stale,
+        "is_demo": all(stake.quote.source == "demo" for stake in item.stakes),
+        "found_at": item.found_at.isoformat(),
+        "legs": [
+            {
+                "bookmaker": stake.quote.bookmaker,
+                "source": stake.quote.source,
+                "is_demo": stake.quote.source == "demo",
+                "outcome": stake.quote.outcome,
+                "odds": float(stake.quote.odds),
+                "stake": float(stake.amount),
+                "payout": float(stake.payout),
+                "collected_at": stake.quote.collected_at.isoformat(),
+                "age_seconds": max(0, int((now - stake.quote.collected_at).total_seconds())),
+                "url": stake.quote.url,
+            }
+            for stake in item.stakes
+        ],
+    }
+
+
+def create_app(settings: Settings | None = None, catalog=None) -> FastAPI:
+    settings = settings or Settings.from_env()
+    repository = QuoteRepository(settings.database_path)
+    sources = [DemoSource()]
+    if settings.odds_api_key:
+        sources.append(TheOddsApiSource(settings))
+    if settings.odds_api_io_key:
+        sources.append(OddsApiIoSource(settings))
+    service = ScannerService(repository, sources, settings.max_quote_age_seconds)
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI):
+        if settings.demo_autoload:
+            await service.refresh("demo")
+        background_task: asyncio.Task | None = None
+
+        if settings.refresh_interval_seconds > 0:
+            async def refresh_loop() -> None:
+                while True:
+                    await asyncio.sleep(settings.refresh_interval_seconds)
+                    await service.refresh()
+
+            background_task = asyncio.create_task(refresh_loop())
+        stream_tasks = [
+            asyncio.create_task(service.run_stream(name))
+            for name, source in service.sources.items()
+            if getattr(source, "stream_autostart", False)
+        ]
+        yield
+        tasks = ([background_task] if background_task else []) + stream_tasks
+        for task in tasks:
+            task.cancel()
+        for task in tasks:
+            with suppress(asyncio.CancelledError):
+                await task
+
+    application = FastAPI(
+        title="GoBet Scanner",
+        version="0.1.0",
+        description="Odds aggregation and arbitrage detection API. Demo data is explicitly marked.",
+        lifespan=lifespan,
+    )
+    application.state.service = service
+    application.state.settings = settings
+    application.state.catalog = catalog or OddsApiIoBookmakerCatalog()
+    application.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")
+
+    @application.middleware("http")
+    async def security_headers(request, call_next):
+        response = await call_next(request)
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        if request.url.path in {"/docs", "/redoc"}:
+            # FastAPI's interactive pages load Swagger/ReDoc assets from jsDelivr.
+            response.headers["Content-Security-Policy"] = "default-src 'self'; img-src 'self' data: https://fastapi.tiangolo.com; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; connect-src 'self' ws: wss:; frame-ancestors 'none'"
+        else:
+            response.headers["Content-Security-Policy"] = "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'self' ws: wss:; frame-ancestors 'none'"
+        if request.url.path.startswith("/api/"):
+            response.headers["Cache-Control"] = "no-store"
+        return response
+
+    @application.get("/", include_in_schema=False)
+    async def index() -> FileResponse:
+        return FileResponse(BASE_DIR / "templates" / "index.html")
+
+    @application.get("/api/v1/health")
+    def health() -> dict:
+        return service.health()
+
+    @application.get("/api/v1/sources")
+    def source_status() -> list[dict]:
+        return service.sources_status()
+
+    @application.post("/api/v1/refresh")
+    async def refresh_all() -> list[dict]:
+        return await service.refresh()
+
+    @application.post("/api/v1/refresh/{source}")
+    async def refresh_one(source: str) -> list[dict]:
+        try:
+            return await service.refresh(source)
+        except KeyError:
+            raise HTTPException(status_code=404, detail="Unknown source") from None
+
+    @application.get("/api/v1/opportunities")
+    def opportunities(
+        bank: Decimal = Query(default=Decimal("1000"), gt=0, le=1_000_000_000),
+        min_roi: Decimal = Query(default=Decimal("0"), ge=0, le=1000),
+        max_age_seconds: int | None = Query(default=None, ge=1, le=86400),
+        include_stale: bool = False,
+        sport: str | None = Query(default=None, max_length=100),
+        bookmaker: str | None = Query(default=None, max_length=120),
+        market: str | None = Query(default=None, max_length=100),
+    ) -> dict:
+        now = datetime.now(UTC)
+        items = service.opportunities(
+            bank=bank,
+            min_roi=min_roi,
+            max_age_seconds=max_age_seconds or settings.max_quote_age_seconds,
+            include_stale=include_stale,
+            sport=sport,
+            bookmaker=bookmaker,
+            market=market,
+        )
+        return {
+            "items": [serialize_opportunity(item, now) for item in items],
+            "count": len(items),
+            "filters": {
+                "bank": float(bank),
+                "min_roi": float(min_roi),
+                "max_age_seconds": max_age_seconds or settings.max_quote_age_seconds,
+                "include_stale": include_stale,
+                "sport": sport,
+                "bookmaker": bookmaker,
+                "market": market,
+            },
+        }
+
+    @application.get("/api/v1/bookmakers/catalog")
+    async def bookmaker_catalog(
+        search: str = Query(default="", max_length=120),
+        active_only: bool = True,
+        armenia_only: bool = False,
+        limit: int = Query(default=100, ge=1, le=500),
+        offset: int = Query(default=0, ge=0),
+    ) -> dict:
+        try:
+            items = await application.state.catalog.items()
+        except RuntimeError as error:
+            raise HTTPException(status_code=503, detail=str(error)) from None
+        verified = {name.casefold() for name in settings.armenia_bookmakers}
+        query = search.casefold().strip()
+        filtered = []
+        for item in items:
+            if active_only and not item["active"]:
+                continue
+            if query and query not in item["name"].casefold():
+                continue
+            is_verified = item["name"].casefold() in verified
+            if armenia_only and not is_verified:
+                continue
+            filtered.append({**item, "armenia_availability": "verified_by_configuration" if is_verified else "unverified"})
+        page = filtered[offset:offset + limit]
+        return {
+            "items": page, "count": len(page), "total": len(filtered),
+            "offset": offset, "limit": limit,
+            "armenia_note": "Provider listing does not prove access or legality in Armenia. Configure only independently verified bookmakers.",
+        }
+
+    @application.get("/api/v1/events")
+    def events() -> dict:
+        items = service.events()
+        return {"items": items, "count": len(items)}
+
+    @application.get("/api/v1/bookmakers")
+    def bookmakers() -> dict:
+        items = repository.bookmakers()
+        return {"items": items, "count": len(items)}
+
+    def authorize_ingest(source: str, token: str | None) -> None:
+        if not source or len(source) > 64 or not all(character.isalnum() or character in "-_" for character in source):
+            raise HTTPException(status_code=422, detail="Invalid source name")
+        if not settings.ingest_token:
+            raise HTTPException(status_code=503, detail="INGEST_TOKEN is not configured")
+        if not token or not hmac.compare_digest(token, settings.ingest_token):
+            raise HTTPException(status_code=401, detail="Invalid ingest token")
+
+    def validated_quotes(source: str, payload: list[QuoteInput]) -> list[Quote]:
+        quotes = [item.to_quote(source) for item in payload]
+        keys = [quote_key(quote) for quote in quotes]
+        if len(keys) != len(set(keys)):
+            raise HTTPException(status_code=409, detail="Duplicate quote key in payload")
+        return quotes
+
+    @application.post("/api/v1/sources/{source}/quotes", status_code=200)
+    async def ingest_quotes(
+        source: str,
+        payload: list[QuoteInput] = Body(min_length=1, max_length=10000),
+        x_ingest_token: str | None = Header(default=None),
+    ) -> dict:
+        authorize_ingest(source, x_ingest_token)
+        try:
+            return await service.ingest_snapshot(source, validated_quotes(source, payload))
+        except sqlite3.IntegrityError:
+            raise HTTPException(status_code=409, detail="Conflicting quote data") from None
+
+    @application.post("/api/v1/sources/{source}/quotes:incremental", status_code=200)
+    async def ingest_incremental(
+        source: str,
+        payload: list[QuoteInput] = Body(min_length=1, max_length=10000),
+        replace_boards: bool = False,
+        x_ingest_token: str | None = Header(default=None),
+    ) -> dict:
+        authorize_ingest(source, x_ingest_token)
+        result = await service.ingest_incremental(validated_quotes(source, payload), replace_boards=replace_boards)
+        return {"source": source, "status": "ok", **result}
+
+    @application.websocket("/api/v1/stream")
+    async def opportunities_stream(websocket: WebSocket) -> None:
+        await websocket.accept()
+        queue = service.broker.subscribe()
+        try:
+            await websocket.send_json({
+                "type": "snapshot", "version": service.broker.version,
+                "time": datetime.now(UTC).isoformat(),
+            })
+            while True:
+                try:
+                    message = await asyncio.wait_for(queue.get(), timeout=20)
+                    await websocket.send_json(message)
+                except TimeoutError:
+                    await websocket.send_json({"type": "heartbeat", "time": datetime.now(UTC).isoformat()})
+        except (WebSocketDisconnect, RuntimeError):
+            pass
+        finally:
+            service.broker.unsubscribe(queue)
+
+    return application
+
+
+app = create_app()

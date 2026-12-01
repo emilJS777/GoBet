@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="GoBet Scanner — сопоставление котировок и расчёт букмекерских вилок">
+  <title>GoBet Scanner — арбитражный радар</title>
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/static/styles.css">
+  <script src="/static/app.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/" aria-label="GoBet Scanner">
+      <span class="brand-mark">G</span>
+      <span><strong>GOBET</strong><small>ARBITRAGE RADAR</small></span>
+    </a>
+    <div class="topbar-right">
+      <span class="environment-badge">MVP · БЕЗ АВТОСТАВОК</span>
+      <span id="systemStatus" class="status-pill"><span class="status-dot"></span>Подключение…</span>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div>
+        <p class="eyebrow">СКАНЕР СПОРТИВНЫХ КОТИРОВОК</p>
+        <h1>Все плечи вилки.<br><span>Один точный расчёт.</span></h1>
+        <p class="hero-copy">Лучшие коэффициенты у разных букмекеров, свежесть данных, ROI и раскладка банка — в одном окне.</p>
+      </div>
+      <div class="hero-note">
+        <strong>Как читать результат</strong>
+        <p>Для классических рынков Σ(1 / коэффициент) &lt; 1. Для азиатских линий и Double Chance прибыль проверяется по всем сценариям выплат и пересчитывается после округления.</p>
+      </div>
+    </section>
+
+    <section id="demoBanner" class="notice demo-notice" hidden>
+      <strong>Демонстрационный режим.</strong> Названия DemoBook и события в этом снимке созданы для проверки системы и не являются live-котировками.
+    </section>
+    <section id="errorBanner" class="notice error-notice" role="alert" hidden></section>
+
+    <section class="panel controls" aria-label="Параметры сканера">
+      <label>Банк
+        <span class="input-with-suffix"><input id="bankInput" type="number" min="1" max="1000000000" step="100" value="1000"><span id="bankSuffix">AMD</span></span>
+      </label>
+      <label>Валюта
+        <select id="currencySelect">
+          <option value="AMD" selected>AMD · драм</option>
+          <option value="USD">USD · доллар</option>
+          <option value="EUR">EUR · евро</option>
+          <option value="RUB">RUB · рубль</option>
+        </select>
+      </label>
+      <label>Минимальный ROI
+        <span class="input-with-suffix"><input id="roiInput" type="number" min="0" max="1000" step="0.1" value="0"><span>%</span></span>
+      </label>
+      <label>Максимальный возраст
+        <select id="ageSelect">
+          <option value="60">1 минута</option>
+          <option value="300" selected>5 минут</option>
+          <option value="900">15 минут</option>
+          <option value="3600">1 час</option>
+        </select>
+      </label>
+      <label>Вид спорта
+        <select id="sportSelect"><option value="">Все виды спорта</option></select>
+      </label>
+      <label>Букмекер
+        <select id="bookmakerSelect"><option value="">Все букмекеры</option></select>
+      </label>
+      <label>Рынок
+        <select id="marketSelect"><option value="">Все рынки</option></select>
+      </label>
+      <label class="checkbox-label"><input id="staleInput" type="checkbox"><span>Показать устаревшие</span></label>
+      <button id="refreshButton" class="primary-button" type="button"><span class="refresh-symbol">↻</span> Обновить данные</button>
+    </section>
+    <p class="control-hint">Банк и все выплаты указаны в выбранной валюте. Конвертация, комиссии, лимиты и различия правил букмекеров пока не учитываются.</p>
+
+    <section class="stats" aria-label="Сводка">
+      <article><span>Найдено вилок</span><strong id="opportunitiesCount">—</strong><small>по текущим фильтрам</small></article>
+      <article><span>Лучший ROI</span><strong id="bestRoi">—</strong><small>теоретический</small></article>
+      <article><span>Букмекеров в снимке</span><strong id="bookmakerCount">—</strong><small>включая демо</small></article>
+      <article><span>Котировок в базе</span><strong id="quoteCount">—</strong><small id="updatedAt">ожидание данных</small></article>
+    </section>
+
+    <section class="panel opportunities-panel">
+      <div class="section-heading">
+        <div><p class="eyebrow">РЕЗУЛЬТАТЫ СКАНИРОВАНИЯ</p><h2>Арбитражные возможности</h2></div>
+        <span id="loadingLabel" class="loading-label">Загрузка…</span>
+      </div>
+      <div id="tableWrap" class="table-wrap" hidden>
+        <table>
+          <thead><tr><th>Событие и рынок</th><th>Плечи · ставка · возврат</th><th>ROI</th><th>Мин. прибыль</th><th>Старт / свежесть</th></tr></thead>
+          <tbody id="opportunitiesBody"></tbody>
+        </table>
+      </div>
+      <div id="emptyState" class="empty-state" hidden>
+        <span class="empty-icon">⌁</span>
+        <h3>По этим фильтрам вилок нет</h3>
+        <p>Снизьте минимальный ROI, увеличите допустимый возраст котировок или обновите источники.</p>
+      </div>
+    </section>
+
+    <section class="lower-grid">
+      <article class="panel">
+        <div class="section-heading compact"><h2>Источники</h2><span class="small-muted">состояние последнего запуска</span></div>
+        <div id="sourcesList" class="sources-list"></div>
+      </article>
+      <article class="panel checklist">
+        <div class="section-heading compact"><h2>Перед ставкой</h2></div>
+        <ul>
+          <li>Проверьте коэффициент и линию на сайте букмекера.</li>
+          <li>Сверьте правила расчёта, лимиты и максимальную ставку.</li>
+          <li>Учтите валюту, комиссию и возможное изменение второго плеча.</li>
+          <li>Отрицательная прибыль после округления означает, что ставки нужно пересчитать вручную.</li>
+        </ul>
+      </article>
+    </section>
+
+    <details class="panel catalog-panel">
+      <summary><span>Каталог букмекеров провайдера</span><span id="catalogSummary" class="small-muted">Загрузка…</span></summary>
+      <div class="catalog-controls">
+        <input id="catalogSearch" type="search" placeholder="Найти букмекера…" aria-label="Поиск букмекера">
+        <label class="checkbox-label"><input id="armeniaOnly" type="checkbox"><span>Только подтверждённые для Армении</span></label>
+      </div>
+      <p class="control-hint">Наличие у провайдера не подтверждает доступность или легальность в Армении. Подтверждённые записи задаются конфигурацией после независимой проверки.</p>
+      <div id="bookmakerCatalog" class="bookmaker-catalog"></div>
+    </details>
+  </main>
+
+  <footer>
+    <strong>18+ · Информационный сервис, не букмекер.</strong>
+    <span>Не гарантирует доход и не размещает ставки. Соблюдайте законы вашей юрисдикции и условия провайдеров данных.</span>
+    <a href="/docs">OpenAPI</a>
+  </footer>
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+</body>
+</html>

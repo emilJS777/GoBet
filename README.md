@@ -1,0 +1,126 @@
+# GoBet Scanner
+
+Платформа агрегации спортивных котировок и поиска букмекерских арбитражных ситуаций. FastAPI + SQLite + per-event in-memory index + WebSocket UI. Не размещает ставки.
+
+> Информационный сервис 18+. Коэффициенты могут измениться до размещения всех плеч; лимиты, валюта, комиссии и правила букмекеров должны проверяться отдельно.
+
+## Что реализовано
+
+- **Incremental realtime:** каждая batch-запись обновляет только связанные события/рынки; полный пересчёт базы при тике не выполняется.
+- Полная замена доски `event + bookmaker`: снятые провайдером рынки удаляются сразу (`deleted`, `no_markets`, replace-board ingestion).
+- Per-market opportunity cache, O(1) event index по нормализованным участникам, консервативный fuzzy fallback только внутри вида спорта.
+- Browser WebSocket `/api/v1/stream`, heartbeat, reconnect и polling fallback.
+- SQLite snapshots сохраняются между перезапусками; in-memory index/cache восстанавливаются при старте.
+- Два live-адаптера: The Odds API (batch snapshots) и Odds-API.io (`/odds/multi` → WebSocket `lastSeq`/replay/resync).
+- Динамический каталог провайдера: сотни bookmaker records, поиск, active/status, пагинация.
+- Русскоязычный desktop/mobile UI: банк, AMD/USD/EUR/RUB, ROI, TTL, спорт, букмекер, рынок, все сценарии выплат, realtime-метрики.
+
+## Рынки и корректность расчёта
+
+Классический быстрый путь `Σ(1 / odds) < 1` используется только для полных взаимоисключающих исходов:
+
+- Moneyline 2-way и 1X2;
+- половинные тоталы и форы;
+- BTTS и проверенные yes/no рынки;
+- European Handicap;
+- First/Last Team To Score и Team To Score N с `home/away/none`;
+- Corners Race, Odd/Even, HT/FT и другие распознанные полные наборы.
+
+Отдельный **scenario settlement engine** рассчитывает:
+
+- Double Chance `1X / 12 / X2` — два исхода выигрывают одновременно, классическая формула неприменима;
+- Draw No Bet и целые линии с возвратом;
+- четвертные азиатские тоталы/форы с half-win/half-loss/half-push;
+- минимальный и максимальный возврат по каждому сценарию.
+
+Для 2–3 исходов max-min распределение находится active-set перечислением точек оптимума с Decimal. После округления ставок до 0.01 прибыль пересчитывается заново. Возможности с `settlement=refund` отличаются от гарантированной прибыли в каждом сценарии.
+
+Unknown/incomplete markets (например, Correct Score без полного набора) пропускаются. Live `rest_of_match` и `full_match` форы не смешиваются без текущего счёта.
+
+## Запуск
+
+```bash
+python3 -m venv .venv
+. .venv/bin/activate
+pip install -e '.[dev]'
+uvicorn app.main:app --reload
+```
+
+Открыть `http://localhost:8000`. По умолчанию загружаются явно помеченные demo-котировки.
+
+Проверки:
+
+```bash
+pytest
+node --check app/static/app.js
+```
+
+## Odds-API.io: десятки букмекеров и realtime
+
+```bash
+export ODDS_API_IO_KEY='ваш_ключ'
+export ODDS_API_IO_SPORTS='football,basketball,tennis'
+export ODDS_API_IO_BOOKMAKERS='Vbet,1xbet,22Bet,BetWinner,MelBet,1Win'
+export ODDS_API_IO_STREAM_ENABLED=true
+uvicorn app.main:app
+```
+
+Список выше — пример имён, **не утверждение доступности в Армении**. Актуальный список и статусы: `GET /api/v1/bookmakers/catalog`.
+
+При пустом `ODDS_API_IO_BOOKMAKERS` используются букмекеры, выбранные в аккаунте провайдера. Явный список разбивается по 30 имён; события — по 10 на `/odds/multi`. Тариф провайдера может ограничивать число выбранных букмекеров и WebSocket; техническая поддержка десятков не отменяет его коммерческие лимиты.
+
+Snapshot загружается частями и сразу попадает в движок. Затем WebSocket применяет каждое обновление по `seq`; reconnect использует `lastSeq`, а `resync_required` запускает новый snapshot. Ошибки не содержат API key.
+
+### Армения
+
+Наличие бренда у агрегатора не подтверждает доступность конкретного домена, AMD, регистрацию из Армении или законность использования. После независимой проверки задайте только подтверждённые точные имена:
+
+```bash
+export ARMENIA_BOOKMAKERS='Vbet,Another Verified Book'
+```
+
+Они появятся в фильтре `armenia_only=true`. Подробности: [docs/providers.md](docs/providers.md).
+
+## Внешний licensed feed
+
+Без `INGEST_TOKEN` запись отключена. Snapshot:
+
+```text
+POST /api/v1/sources/{source}/quotes
+X-Ingest-Token: ...
+```
+
+Incremental update без ожидания остальных событий:
+
+```text
+POST /api/v1/sources/{source}/quotes:incremental
+X-Ingest-Token: ...
+Content-Type: application/json
+
+[{ "bookmaker":"Book A", "source_event_id":"evt-1", "sport":"tennis",
+   "league":"Feed", "home_team":"Player A", "away_team":"Player B",
+   "starts_at":"2027-01-15T18:00:00Z", "market":"moneyline_2way",
+   "outcome":"home", "odds":"2.10", "collected_at":"2027-01-15T17:00:00Z" }]
+```
+
+`replace_boards=true` означает полную доску данного букмекера/события: всё отсутствующее в payload удаляется. Для одиночного изменения цены используйте default `false`.
+
+## API
+
+- `GET /api/v1/health` — состояние, stream version, processing metrics;
+- `GET /api/v1/opportunities` — банк, ROI, TTL, sport/bookmaker/market filters;
+- `GET /api/v1/events`, `GET /api/v1/bookmakers`;
+- `GET /api/v1/bookmakers/catalog` — динамический provider registry;
+- `POST /api/v1/refresh`, `POST /api/v1/refresh/{source}`;
+- `POST /api/v1/sources/{source}/quotes` — snapshot;
+- `POST /api/v1/sources/{source}/quotes:incremental` — realtime update;
+- `WS /api/v1/stream` — `opportunities_changed`, heartbeat, resync;
+- `/docs` — OpenAPI.
+
+## Производительность и ограничения
+
+Synthetic scale benchmark (1000 quotes, 50 events): incremental median ~10.6 ms / p95 ~29.4 ms против ~554.5 ms full scan на том же окружении; ровно один affected market scan на update. Это не SLA и не provider latency. Browser test подтвердил live add/update/remove и scenario UI без JS/HTTP errors.
+
+Production-режим текущей архитектуры — **один Uvicorn worker**: index/cache находятся в памяти процесса. Для нескольких workers нужны shared event log + Redis/PostgreSQL и единый stream consumer. Следующие этапы: cross-market correlated portfolios, stable provider participant IDs/aliases, bookmaker limits/commissions/currencies, notification workers, PostgreSQL/Redis.
+
+Dockerfile и `strukdeploy.json` включены. Секреты не хранятся в репозитории. Архитектура: [docs/architecture.md](docs/architecture.md).
