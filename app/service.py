@@ -76,8 +76,22 @@ class ScannerService:
         for item in affected:
             self._recalculate(item)
 
+    @staticmethod
+    def _deduplicate_quotes(quotes) -> list[Quote]:
+        unique: dict[tuple[str, ...], Quote] = {}
+        for quote in quotes:
+            key = quote_key(quote)
+            if key not in unique or quote.collected_at >= unique[key].collected_at:
+                unique[key] = quote
+        return list(unique.values())
+
     async def apply_batch(self, batch: QuoteBatch) -> dict:
         started = time.perf_counter()
+        batch = QuoteBatch(
+            quotes=tuple(self._deduplicate_quotes(batch.quotes)),
+            replace_boards=batch.replace_boards,
+            clear_boards=batch.clear_boards,
+        )
         async with self._ingest_lock:
             if batch.replace_boards:
                 boards: dict[Board, list[Quote]] = {board: [] for board in batch.clear_boards}

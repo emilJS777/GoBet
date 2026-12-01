@@ -113,10 +113,14 @@ class CloudbetSource:
             return []
         sport = (event.get("sport") or competition.get("sport") or {}).get("key", "unknown")
         event_id = str(event["id"])
-        quotes: list[Quote] = []
+        candidates: dict[tuple, tuple[int, Quote]] = {}
         for market_key, market in (event.get("markets") or {}).items():
             for submarket_key, submarket in (market.get("submarkets") or {}).items():
                 selections = submarket.get("selections") or []
+                try:
+                    submarket_sequence = int(submarket.get("sequence", 0))
+                except (TypeError, ValueError):
+                    submarket_sequence = 0
                 canonical = _canonical_market(market_key, {str(item.get("outcome")) for item in selections})
                 if not canonical:
                     continue
@@ -136,7 +140,7 @@ class CloudbetSource:
                         if odds <= 1:
                             continue
                         outcome = normalize_outcome(str(selection["outcome"]))
-                        quotes.append(Quote(
+                        quote = Quote(
                             source=self.name,
                             bookmaker=self.bookmaker,
                             source_event_id=event_id,
@@ -152,10 +156,16 @@ class CloudbetSource:
                             period=_period(submarket_key),
                             collected_at=received_at,
                             url="https://www.cloudbet.com/en/sports",
-                        ))
+                        )
+                        candidate_key = (
+                            canonical, outcome, quote.period,
+                            "" if line is None else format(line.normalize(), "f"),
+                        )
+                        if candidate_key not in candidates or submarket_sequence >= candidates[candidate_key][0]:
+                            candidates[candidate_key] = (submarket_sequence, quote)
                     except (KeyError, InvalidOperation, ValueError):
                         continue
-        return quotes
+        return [quote for _, quote in candidates.values()]
 
     async def fetch_batches(self):
         async with self._poll_lock:

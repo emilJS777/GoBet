@@ -68,6 +68,20 @@ uvicorn app.main:app
 
 `DEMO_AUTOLOAD=false` полностью удаляет DemoBook из активной базы. Для армянских production sites нужен разрешённый регион или официальный прямой доступ; текущий workspace получает region blocks от нескольких контор. Подробный протокол, ограничения и настройка: [docs/direct-collectors.md](docs/direct-collectors.md).
 
+## Настоящие production-данные без API key
+
+Добавлены `CloudbetPublicSource` и `RoobetSource`. Они используют публичные production endpoints без API key и обычный lightweight HTTP client, без Chromium. Cloudbet v7/v6 уже проверен на настоящих событиях и текущих ценах; Roobet включается только при непустом ответе и не подменяется старым snapshot.
+
+```bash
+export CLOUDBET_PUBLIC_ENABLED=true
+export ROOBET_ENABLED=true
+export AUTONOMOUS_COLLECTION_ENABLED=true
+export COLLECTION_SOURCES='cloudbet-public,roobet'
+export DEMO_AUTOLOAD=false
+```
+
+Протокол и ограничения: [docs/direct-collectors.md](docs/direct-collectors.md).
+
 ## Autonomous collection mode
 
 Фоновый сбор включается одним master switch:

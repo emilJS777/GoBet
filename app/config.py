@@ -54,6 +54,19 @@ class Settings:
     collection_max_parallel: int = 4
     collection_source_parallelism: int = 4
     direct_collectors_json: str = "[]"
+    cloudbet_public_enabled: bool = False
+    cloudbet_public_competitions: tuple[str, ...] = (
+        "soccer-england-premier-league", "soccer-spain-laliga", "soccer-france-ligue-1",
+    )
+    cloudbet_public_max_events: int = 50
+    cloudbet_public_poll_interval_seconds: int = 15
+    cloudbet_public_stream_enabled: bool = True
+    roobet_enabled: bool = False
+    roobet_brand_id: str = "2186449803775455232"
+    roobet_feed_id: str = "3592261239572"
+    roobet_max_events: int = 100
+    roobet_poll_interval_seconds: int = 15
+    roobet_stream_enabled: bool = True
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -94,4 +107,15 @@ class Settings:
             collection_max_parallel=int(os.getenv("COLLECTION_MAX_PARALLEL", "4")),
             collection_source_parallelism=int(os.getenv("COLLECTION_SOURCE_PARALLELISM", "4")),
             direct_collectors_json=os.getenv("DIRECT_COLLECTORS_JSON", "[]"),
+            cloudbet_public_enabled=_as_bool(os.getenv("CLOUDBET_PUBLIC_ENABLED"), False),
+            cloudbet_public_competitions=_csv(os.getenv("CLOUDBET_PUBLIC_COMPETITIONS", "soccer-england-premier-league,soccer-spain-laliga,soccer-france-ligue-1")),
+            cloudbet_public_max_events=int(os.getenv("CLOUDBET_PUBLIC_MAX_EVENTS", "50")),
+            cloudbet_public_poll_interval_seconds=int(os.getenv("CLOUDBET_PUBLIC_POLL_INTERVAL_SECONDS", "15")),
+            cloudbet_public_stream_enabled=_as_bool(os.getenv("CLOUDBET_PUBLIC_STREAM_ENABLED"), True),
+            roobet_enabled=_as_bool(os.getenv("ROOBET_ENABLED"), False),
+            roobet_brand_id=os.getenv("ROOBET_BRAND_ID", "2186449803775455232"),
+            roobet_feed_id=os.getenv("ROOBET_FEED_ID", "3592261239572"),
+            roobet_max_events=int(os.getenv("ROOBET_MAX_EVENTS", "100")),
+            roobet_poll_interval_seconds=int(os.getenv("ROOBET_POLL_INTERVAL_SECONDS", "15")),
+            roobet_stream_enabled=_as_bool(os.getenv("ROOBET_STREAM_ENABLED"), True),
         )

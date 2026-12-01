@@ -136,3 +136,42 @@ export COLLECTION_SOURCE_PARALLELISM=4
 7. Для десятков sources добавляйте элементы массива и увеличивайте parallelism постепенно с учётом rate limits и памяти, а не одновременным запуском всех запросов.
 
 Browser scraping специально не включён в hot path: он медленнее и менее стабилен. Для сайтов без API нужен отдельный разрешённый browser adapter с ограниченным числом workers и явными селекторами; текущий режим предпочитает official/documented JSON.
+
+
+## Public production collectors without API key (verified)
+
+### Cloudbet public v7/v6
+
+- Discovery: `https://www.cloudbet.com/sports-api/v7/competitions/{competitionKey}?include=events&include=events.bets&locale=en`.
+- Event prices: `https://www.cloudbet.com/sports-api/c/v6/sports/events/{eventId}?entities=all&locale=en`.
+- `v7 bets` are Bet Builder combinations and are not used as arbitrage legs. Only normal `v6 markets/submarkets/selections` are ingested.
+- Duplicate submarkets are resolved by latest `sequence`; general ingestion also deduplicates by `collected_at`.
+- Verified production: 269 current quotes / 3 events after deduplication, no API key. This is the recommended current Cloudbet source and does not use `sports-api.cloudbet.com/pub/v2/odds` credentials.
+
+Enable:
+
+```bash
+export CLOUDBET_PUBLIC_ENABLED=true
+export CLOUDBET_PUBLIC_COMPETITIONS='soccer-england-premier-league,soccer-spain-laliga,soccer-france-ligue-1'
+export CLOUDBET_PUBLIC_MAX_EVENTS=50
+export CLOUDBET_PUBLIC_POLL_INTERVAL_SECONDS=15
+export CLOUDBET_PUBLIC_STREAM_ENABLED=true
+```
+
+### Roobet public Betby feed
+
+- Prematch: `https://api-g-c7818b61-607.sptpub.com/api/v4/prematch/brand/{brandId}/en/{feedId}`.
+- Market definitions: `https://api-g-c7818b61-607.sptpub.com/api/v3/descriptions/brand/{brandId}/markets/en`.
+- `desc` supplies participants and scheduled start; `/markets/en` supplies authoritative market type/outcome IDs. Unknown and Combo/CorrectScore markets are skipped.
+- The source has also returned `version: 0, events: {}` during testing. It is not replaced by cached data: Roobet quotes appear only after a real non-empty response.
+
+```bash
+export ROOBET_ENABLED=true
+export ROOBET_BRAND_ID='2186449803775455232'
+export ROOBET_FEED_ID='3592261239572'
+export ROOBET_MAX_EVENTS=100
+export ROOBET_POLL_INTERVAL_SECONDS=15
+export ROOBET_STREAM_ENABLED=true
+```
+
+For both public sources set `AUTONOMOUS_COLLECTION_ENABLED=true` and `DEMO_AUTOLOAD=false` after the real response is confirmed.

@@ -22,10 +22,12 @@ from .normalization import normalize_outcome
 from .repository import QuoteRepository
 from .service import ScannerService
 from .sources.cloudbet import CloudbetSource
+from .sources.cloudbet_public import CloudbetPublicSource
 from .sources.demo import DemoSource
 from .sources.odds_api import TheOddsApiSource
 from .sources.generic_json import load_generic_sources
 from .sources.odds_api_io import OddsApiIoSource
+from .sources.roobet import RoobetSource
 from .sources.stake import StakeSource
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -144,6 +146,14 @@ def create_app(settings: Settings | None = None, catalog=None) -> FastAPI:
     if settings.cloudbet_api_key and selected("cloudbet"):
         source = CloudbetSource(settings, raw_repository=repository)
         source.stream_autostart = settings.autonomous_collection_enabled and settings.cloudbet_stream_enabled
+        sources.append(source)
+    if settings.cloudbet_public_enabled and selected("cloudbet-public"):
+        source = CloudbetPublicSource(settings, raw_repository=repository)
+        source.stream_autostart = settings.autonomous_collection_enabled and settings.cloudbet_public_stream_enabled
+        sources.append(source)
+    if settings.roobet_enabled and selected("roobet"):
+        source = RoobetSource(settings, raw_repository=repository)
+        source.stream_autostart = settings.autonomous_collection_enabled and settings.roobet_stream_enabled
         sources.append(source)
     if settings.stake_api_key and selected("stake"):
         source = StakeSource(settings, raw_repository=repository)

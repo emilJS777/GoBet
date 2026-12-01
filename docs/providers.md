@@ -53,3 +53,10 @@
 - Официальные ключи букмекеров требуются, но покупать агрегированный фид не нужно. Реальный production ответ без ключей не проверялся: Cloudbet без ключа возвращает 401.
 - TotoGaming production: HTTP 451 в регионе workspace; staging не считается live-источником.
 - Pinnacle guest API: Cloudflare 403; официальный bespoke API доступен по заявке/на своих условиях.
+
+
+## Public production verification
+
+- Cloudbet public v7/v6 returned real Coventry City v Ipswich Town, Liverpool v Sunderland AFC and other current events. Normalized service result: 269 quotes / 3 events, `live_sources_enabled=true`, no API key.
+- Cloudbet v7 Bet Builder prices are deliberately excluded from arbitrage; only v6 single-market selections are used.
+- Roobet public Betby feed returned real compact prices and `/markets/en` definitions, but later returned `version: 0, events: {}`. No cached snapshot is presented as live.

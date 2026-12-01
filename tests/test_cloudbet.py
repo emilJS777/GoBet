@@ -1,4 +1,5 @@
 import asyncio
+import copy
 from decimal import Decimal
 
 import httpx
@@ -146,3 +147,20 @@ def test_raw_snapshot_is_persisted_without_exposing_payload_in_status(tmp_path):
     assert status[0]["source"] == "cloudbet"
     assert status[0]["payload_bytes"] > 0
     assert "payload" not in status[0]
+
+
+def test_cloudbet_duplicate_submarkets_use_latest_sequence():
+    event = copy.deepcopy(EVENT)
+    original = event["markets"]["basketball.moneyline"]["submarkets"]["period=ot&period=ft"]
+    original["sequence"] = "97"
+    duplicate = copy.deepcopy(original)
+    duplicate["sequence"] = "98"
+    duplicate["selections"][0]["price"] = 1.30
+    duplicate["selections"][1]["price"] = 3.90
+    event["markets"]["basketball.moneyline"]["submarkets"]["period=ft"] = duplicate
+    source = CloudbetSource(Settings(cloudbet_api_key="test"))
+    from datetime import UTC, datetime
+    quotes = source.parse_event(event, COMPETITION, datetime.now(UTC))
+    moneyline = [quote for quote in quotes if quote.market == "moneyline_2way"]
+    assert len(moneyline) == 2
+    assert {quote.outcome: quote.odds for quote in moneyline} == {"home": Decimal("1.30"), "away": Decimal("3.90")}
