@@ -1,4 +1,5 @@
 import asyncio
+import pytest
 from datetime import UTC, datetime
 from decimal import Decimal
 
@@ -158,3 +159,20 @@ def test_shuffle_graphql_fixture_parser():
     assert quotes[0].home_team == "Arsenal"
     assert quotes[0].away_team == "Chelsea"
     assert quotes[0].odds == Decimal("2.1")
+
+
+def test_smarkets_retry_after_is_preserved():
+    import httpx
+    from app.sources.errors import RetryAfterError
+    source = SmarketsSource(Settings())
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(429, headers={"Retry-After": "7"})
+
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            await source._get(client, "https://api.smarkets.com/v3/events/")
+
+    with pytest.raises(RetryAfterError) as captured:
+        asyncio.run(run())
+    assert captured.value.retry_after == 7

@@ -11,6 +11,7 @@ import httpx
 from ..config import Settings
 from ..models import Board, Quote, QuoteBatch
 from .concurrency import as_completed_bounded
+from .errors import RetryAfterError
 
 API_BASE = "https://api.smarkets.com/v3"
 SUPPORTED_TYPES = {
@@ -97,6 +98,9 @@ class SmarketsSource:
                 self.raw_repository.save_raw_snapshot(self.name, f"{parsed.scheme}://{parsed.netloc}{parsed.path}", payload)
             return payload
         except httpx.HTTPStatusError as error:
+            if error.response.status_code == 429:
+                retry_after = int(error.response.headers.get("retry-after", "120"))
+                raise RetryAfterError(retry_after) from None
             raise RuntimeError(f"Smarkets returned HTTP {error.response.status_code}") from None
         except httpx.RequestError as error:
             raise RuntimeError(f"Smarkets network error: {type(error).__name__}") from None
@@ -174,7 +178,7 @@ class SmarketsSource:
                             return fetch_markets
 
                         factories.append(event_task())
-                    async for event, markets_payload in as_completed_bounded(factories, 4):
+                    async for event, markets_payload in as_completed_bounded(factories, 1):
                         received_at = datetime.now(UTC)
                         markets = [market for market in markets_payload.get("markets", []) if market.get("state") == "open" and market.get("market_type", {}).get("name") in SUPPORTED_TYPES]
                         markets = markets[: self.max_markets]
@@ -186,7 +190,7 @@ class SmarketsSource:
                                 return fetch_quotes
                             market_factories.append(market_task())
                         event_quotes = []
-                        async for market, quotes in as_completed_bounded(market_factories, 4):
+                        async for market, quotes in as_completed_bounded(market_factories, 1):
                             event_quotes.extend(quotes)
                         board = Board(self.name, self.bookmaker, str(event["id"]))
                         yield QuoteBatch(tuple(event_quotes), replace_boards=True, clear_boards=() if event_quotes else (board,))

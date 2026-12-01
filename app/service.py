@@ -8,6 +8,7 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 from .arbitrage import ArbitrageEngine
+from .sources.errors import RetryAfterError
 from .models import Board, Opportunity, Quote, QuoteBatch, board_of, quote_key
 from .realtime import AffectedKey, RealtimeQuoteIndex, UpdateBroker
 from .repository import QuoteRepository
@@ -212,6 +213,14 @@ class ScannerService:
             except asyncio.CancelledError:
                 self._stream_states[source_name]["state"] = "stopped"
                 raise
+            except RetryAfterError as error:
+                attempt = 0
+                self._stream_states[source_name] = {
+                    "state": "rate_limited", "last_batch_at": self._stream_states.get(source_name, {}).get("last_batch_at"),
+                    "error": str(error),
+                }
+                await asyncio.sleep(error.retry_after)
+                continue
             except Exception as error:
                 self._stream_states[source_name] = {
                     "state": "error", "last_batch_at": self._stream_states.get(source_name, {}).get("last_batch_at"),
