@@ -206,7 +206,7 @@ class DuelbitsSource:
                 for category in homepage.get("data", []):
                     for tournament in category.get("tournaments", []):
                         for event in tournament.get("events", []):
-                            if event.get("state") == "upcoming" and event.get("status") == "not_started":
+                            if event.get("state") == "upcoming" and event.get("status") == "not_started" and int(event.get("marketCount") or 0) >= 5:
                                 events.setdefault(str(event["id"]), event)
                             if len(events) >= self.max_events:
                                 break

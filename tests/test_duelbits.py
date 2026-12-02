@@ -16,6 +16,7 @@ def event_fixture():
         "state": "upcoming",
         "status": "not_started",
         "startTime": "2026-12-01T20:00:00.000Z",
+        "marketCount": 280,
         "tournament": {"name": "Premier League"},
         "competitors": [
             {"qualifier": "home", "name": "Coventry City"},
@@ -78,7 +79,7 @@ def test_duelbits_fetch_uses_public_endpoints_and_full_board_batches():
         if request.url.path == "/robots.txt":
             return httpx.Response(200, text="User-agent: *\nAllow: /\n")
         if request.url.path.endswith("/homepage/events"):
-            return httpx.Response(200, json={"data": [{"tournaments": [{"events": [event]}]}]})
+            return httpx.Response(200, json={"data": [{"tournaments": [{"events": [{"id": "sr:match:empty", "state": "upcoming", "status": "not_started", "marketCount": 1}, event]}]}]})
         assert request.url.path.endswith("/tabs/markets")
         assert request.url.params["marketIds"] == "1,10,11,16,18,26,29"
         return httpx.Response(200, json=groups)

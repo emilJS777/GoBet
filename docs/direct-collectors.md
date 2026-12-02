@@ -236,13 +236,13 @@ Parimatch.now не включён: его `robots.txt` содержит `User-ag
 - Public discovery: `/ws/betradar/homepage/events`; full event markets: `/ws/betradar/events/{match}/tabs/markets`.
 - Numeric IDs используются только вместе с обязательной проверкой имени группы: `1=1x2`, `10=Double chance`, `11=Draw no bet`, `16=Handicap`, `18=Total`, `26=Odd/even`, `29=Both teams to score`. Несовпадение имени останавливает market.
 - Totals проверяются по одинаковой линии в Over/Under. Для форы home line берётся из знакового имени home outcome и обязана быть противоположной away line; `specifier` знак не угадывается.
-- Допускаются только `state=upcoming`, `status=not_started`, `regular_play`, active markets/outcomes и decimal odds > 1. Response limit — 5 MB, два event requests одновременно, полная замена каждой board.
+- Допускаются только `state=upcoming`, `status=not_started`, `marketCount >= 5`, `regular_play`, active markets/outcomes и decimal odds > 1. Это отсекает события, у которых `tabs/markets` пока пуст. Response limit — 5 MB, два event requests одновременно, полная замена каждой board.
 - Event URL: `/en/sportsbook/soccer/match/{numeric-id}-{home}-vs-{away}`.
 
 ### Betclic / SSR HTML
 
 - Используется только разрешённый `https://www.betclic.fr/` без query string. Robots `Disallow: /*?*` соблюдается, hidden API не вызывается.
-- Берутся только полные `a.cardEvent` с двумя участниками, лигой, датой и ровно тремя стандартными 1X2 outcomes. Второй outcome обязан быть `Nul`; усечённые `topMultipleCard` и другие markets игнорируются.
+- Домашняя страница используется только для discovery полных `a.cardEvent`. Для каждого события отдельно загружается его detail HTML: `matchDateUtc` даёт точный UTC, а `mainSelections` — текущие Home/Draw/Away. Пустая локальная дата карточки и часовой пояс больше не используются для расчёта времени. Усечённые `topMultipleCard` и другие markets игнорируются.
 - Decimal comma преобразуется в Decimal. Время Today/Demain принимается как UTC после сверки одних и тех же матчей с Cloudbet/Betsson; остальные calendar forms пропускаются, а не угадываются.
 - `source_event_id` — `data-match-id`; ссылка на событие берётся дословно из card `href`, включая уникальный `m...` ID.
 

@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import re
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
 from urllib.parse import urljoin
 from urllib.robotparser import RobotFileParser
@@ -12,88 +13,104 @@ from bs4 import BeautifulSoup
 
 from ..config import Settings
 from ..models import Board, Quote, QuoteBatch
+from .concurrency import as_completed_bounded
 
 BASE_URL = "https://www.betclic.fr"
 PAGE_URL = f"{BASE_URL}/"
+JSON_DECODER = json.JSONDecoder()
 
 
-def _price(value: str) -> Decimal | None:
+def _price(value) -> Decimal | None:
     try:
-        price = Decimal(value.strip().replace("\u00a0", "").replace(",", "."))
-    except InvalidOperation:
+        price = Decimal(str(value))
+    except (InvalidOperation, TypeError, ValueError):
         return None
     return price if Decimal("1") < price <= Decimal("1000") else None
 
 
-def _start(date_text: str, hour_text: str, now: datetime) -> datetime | None:
-    # Betclic production SSR displays UTC kickoff hours, verified against
-    # Cloudbet/Betsson for the same matches. Other calendar forms are skipped.
-    normalized = " ".join(date_text.casefold().split())
-    match = re.fullmatch(r"(\d{1,2}):(\d{2})", hour_text.strip())
-    if not match:
-        return None
-    if "aujourd" in normalized:
-        days = 0
-    elif "demain" in normalized:
-        days = 1
-    else:
-        return None
-    day = now.astimezone(UTC).date() + timedelta(days=days)
-    hour, minute = int(match.group(1)), int(match.group(2))
-    if hour > 23 or minute > 59:
-        return None
-    return datetime(day.year, day.month, day.day, hour, minute, tzinfo=UTC)
-
-
-def parse_betclic_html(html: str, received_at: datetime, max_events: int = 20) -> list[Quote]:
+def discover_betclic_events(html: str, max_events: int = 20) -> list[dict]:
     soup = BeautifulSoup(html, "html.parser")
-    quotes: list[Quote] = []
-    seen_events: set[str] = set()
+    events: list[dict] = []
+    seen: set[str] = set()
     for card in soup.select("a.cardEvent[href]"):
-        if len(seen_events) >= max_events:
+        if len(events) >= max_events:
             break
         try:
             event_node = card.select_one('[data-qa="event-card"][data-match-id]')
             event_id = event_node["data-match-id"] if event_node else re.search(r"-m(\d+)(?:$|[/?#])", card["href"]).group(1)
             home_node = card.select_one('[data-qa="contestant-1-label"]')
             away_node = card.select_one('[data-qa="contestant-2-label"]')
-            date_node = card.select_one('[data-qa="scoreboard-date"]')
-            hour_node = card.select_one('[data-qa="scoreboard-hour"]')
-            if not all((home_node, away_node, date_node, hour_node)) or event_id in seen_events:
-                continue
-            starts_at = _start(date_node.get_text(" ", strip=True), hour_node.get_text(" ", strip=True), received_at)
-            if starts_at is None:
-                continue
-            buttons = card.select('button[data-qa="market-selection"]')
-            if len(buttons) != 3:
-                continue
-            labels = [button.select_one('[data-qa="odds-label"]') for button in buttons]
-            prices = [_price(button.select_one('[data-qa="odds-value"]').get_text(" ", strip=True)) for button in buttons]
-            if labels[1] is None or "nul" not in labels[1].get_text(" ", strip=True).casefold() or any(price is None for price in prices):
+            if not home_node or not away_node or event_id in seen:
                 continue
             league_node = card.select_one('[data-qa="event-info-competition-name"]')
-            league = league_node.get_text(" ", strip=True) if league_node else "Football"
-            seen_events.add(event_id)
-            for outcome, price in zip(("home", "draw", "away"), prices):
-                quotes.append(Quote(
-                    source="betclic",
-                    bookmaker="Betclic",
-                    source_event_id=event_id,
-                    sport="soccer",
-                    league=league,
-                    home_team=home_node.get_text(" ", strip=True),
-                    away_team=away_node.get_text(" ", strip=True),
-                    starts_at=starts_at,
-                    market="moneyline_3way",
-                    outcome=outcome,
-                    odds=price,
-                    period="full_time",
-                    collected_at=received_at,
-                    url=urljoin(BASE_URL, card["href"]),
-                ))
+            seen.add(event_id)
+            events.append({
+                "id": event_id,
+                "home": home_node.get_text(" ", strip=True),
+                "away": away_node.get_text(" ", strip=True),
+                "league": league_node.get_text(" ", strip=True) if league_node else "Football",
+                "url": urljoin(BASE_URL, card["href"]),
+            })
         except (KeyError, AttributeError, TypeError, ValueError):
             continue
-    return quotes
+    return events
+
+
+def parse_betclic_event_page(html: str, event: dict, received_at: datetime) -> list[Quote]:
+    date_match = re.search(r'"matchDateUtc":"([^"]+)"', html)
+    if not date_match:
+        return []
+    try:
+        starts_at = datetime.fromisoformat(date_match.group(1).replace("Z", "+00:00"))
+    except ValueError:
+        return []
+    for match in re.finditer(r'"mainSelections":', html):
+        start = match.end()
+        try:
+            selections, _ = JSON_DECODER.raw_decode(html, start)
+        except (ValueError, TypeError):
+            continue
+        if not isinstance(selections, list) or len(selections) != 3:
+            continue
+        outcomes: dict[str, Decimal] = {}
+        for selection in selections:
+            if not isinstance(selection, dict) or selection.get("isLive") is not False or selection.get("status") != 1:
+                outcomes = {}
+                break
+            name = str(selection.get("name", "")).casefold()
+            if name == event["home"].casefold():
+                outcome = "home"
+            elif name == event["away"].casefold():
+                outcome = "away"
+            elif name == "nul":
+                outcome = "draw"
+            else:
+                outcomes = {}
+                break
+            price = _price(selection.get("odds"))
+            if price is None:
+                outcomes = {}
+                break
+            outcomes[outcome] = price
+        if set(outcomes) != {"home", "draw", "away"}:
+            continue
+        return [Quote(
+            source="betclic",
+            bookmaker="Betclic",
+            source_event_id=event["id"],
+            sport="soccer",
+            league=event["league"],
+            home_team=event["home"],
+            away_team=event["away"],
+            starts_at=starts_at,
+            market="moneyline_3way",
+            outcome=outcome,
+            odds=price,
+            period="full_time",
+            collected_at=received_at,
+            url=event["url"],
+        ) for outcome, price in outcomes.items()]
+    return []
 
 
 class BetclicSource:
@@ -125,6 +142,21 @@ class BetclicSource:
             raise RuntimeError("Betclic robots.txt disallows the SSR sports page")
         self._robots_checked = True
 
+    async def _get_html(self, client: httpx.AsyncClient, url: str, raw_endpoint: str) -> str:
+        try:
+            response = await client.get(url)
+            response.raise_for_status()
+        except httpx.HTTPStatusError as error:
+            raise RuntimeError(f"Betclic returned HTTP {error.response.status_code}") from None
+        except httpx.RequestError as error:
+            raise RuntimeError(f"Betclic network error: {type(error).__name__}") from None
+        if len(response.content) > 5_000_000:
+            raise RuntimeError("Betclic HTML exceeds 5 MB")
+        html = response.text
+        if self.raw_repository is not None:
+            self.raw_repository.save_raw_snapshot(self.name, raw_endpoint, {"content_type": "text/html", "html": html})
+        return html
+
     async def fetch_batches(self):
         async with self._poll_lock:
             async with httpx.AsyncClient(
@@ -134,29 +166,24 @@ class BetclicSource:
                 headers={"User-Agent": "GoBetCollector/1.0", "Accept": "text/html"},
             ) as client:
                 await self._check_robots(client)
-                try:
-                    response = await client.get(PAGE_URL)
-                    response.raise_for_status()
-                except httpx.HTTPStatusError as error:
-                    raise RuntimeError(f"Betclic returned HTTP {error.response.status_code}") from None
-                except httpx.RequestError as error:
-                    raise RuntimeError(f"Betclic network error: {type(error).__name__}") from None
-                if len(response.content) > 5_000_000:
-                    raise RuntimeError("Betclic HTML exceeds 5 MB")
-                html = response.text
-                if self.raw_repository is not None:
-                    self.raw_repository.save_raw_snapshot(self.name, "home:ssr", {"content_type": "text/html", "html": html})
-            received_at = datetime.now(UTC)
-            quotes = parse_betclic_html(html, received_at, self.max_events)
-            grouped: dict[str, list[Quote]] = {}
-            for quote in quotes:
-                grouped.setdefault(quote.source_event_id, []).append(quote)
-            seen_boards = {Board(self.name, self.bookmaker, event_id) for event_id in grouped}
-            for items in grouped.values():
-                yield QuoteBatch(tuple(items), replace_boards=True)
-            for board in self._active_boards - seen_boards:
-                yield QuoteBatch((), replace_boards=True, clear_boards=(board,))
-            self._active_boards = seen_boards
+                homepage = await self._get_html(client, PAGE_URL, "home:ssr")
+                events = discover_betclic_events(homepage, self.max_events)
+                factories = []
+                for event in events:
+                    def event_task(event=event):
+                        async def fetch_event():
+                            return event, await self._get_html(client, event["url"], f"event:{event['id']}")
+                        return fetch_event
+                    factories.append(event_task())
+                seen_boards: set[Board] = set()
+                async for event, html in as_completed_bounded(factories, 2):
+                    board = Board(self.name, self.bookmaker, event["id"])
+                    seen_boards.add(board)
+                    quotes = parse_betclic_event_page(html, event, datetime.now(UTC))
+                    yield QuoteBatch(tuple(quotes), replace_boards=True, clear_boards=() if quotes else (board,))
+                for board in self._active_boards - seen_boards:
+                    yield QuoteBatch((), replace_boards=True, clear_boards=(board,))
+                self._active_boards = seen_boards
 
     async def fetch(self) -> list[Quote]:
         return [quote async for batch in self.fetch_batches() for quote in batch.quotes]
