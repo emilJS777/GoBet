@@ -247,3 +247,15 @@ Parimatch.now не включён: его `robots.txt` содержит `User-ag
 - `source_event_id` — `data-match-id`; ссылка на событие берётся дословно из card `href`, включая уникальный `m...` ID.
 
 N1Bet не включён: его prematch discovery требует query string, запрещённый robots, а path-only `/matches` возвращает завершённые события.
+
+
+## Spreadex fixed odds
+
+- Public model API: `coupon.panel:10047` для Premier League и `coupon.panel.items.fo:10047/66` для Match Result.
+- Берутся только fixed-odds selections (`allowSpBets=false`, `onlySpBets=false`, `isLinebet=false`, `status=210002`, `viewableOnline=1`, upcoming `inPlayStatus=S`). Spread markets не смешиваются с fixed odds.
+- Decimal price = `1 + numerator / denominator` и вычисляется через Decimal. Home/away определяются по `teamKit.team1Name/team2Name`, draw — по `team=null`; неполные boards пропускаются.
+- `pricingPageId` — source event ID. Событийный URL: `/sports/en-GB/spread-betting/football/{league}/{event}/fo/p{pricingPageId}`.
+
+## Canonical arbitration keys
+
+Softlabs 1X2 нормализуется в `moneyline_3way`, Double Chance — в `home_draw/home_away/draw_away`. SQLite migration v2 удаляет старые `h2h` и неcanonical Double Chance только для affected Softlabs sources. Это предотвращает разделение одного рынка на разные cache keys и отбраковку валидных исходов движком.

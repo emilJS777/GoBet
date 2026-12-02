@@ -17,8 +17,8 @@ PAGE_URL = "https://vave.com/en/prematch"
 
 # IDs are taken from Vave's public market descriptions/config, not from display positions.
 MARKETS = {
-    621: ("h2h", {1: "home", 2: "draw", 3: "away"}, None),
-    545: ("double_chance", {9: "home_or_draw", 10: "home_or_away", 11: "draw_or_away"}, None),
+    621: ("moneyline_3way", {1: "home", 2: "draw", 3: "away"}, None),
+    545: ("double_chance", {9: "home_draw", 10: "home_away", 11: "draw_away"}, None),
     289: ("totals", {12: "over", 13: "under"}, "total"),
     1286: ("totals", {12: "over", 13: "under"}, "total"),
     1090: ("totals", {12: "over", 13: "under"}, "total"),

@@ -129,6 +129,10 @@ class Settings:
     betclic_max_events: int = 20
     betclic_poll_interval_seconds: int = 30
     betclic_stream_enabled: bool = True
+    spreadex_enabled: bool = False
+    spreadex_max_events: int = 24
+    spreadex_poll_interval_seconds: int = 30
+    spreadex_stream_enabled: bool = True
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -242,4 +246,8 @@ class Settings:
             betclic_max_events=int(os.getenv("BETCLIC_MAX_EVENTS", "20")),
             betclic_poll_interval_seconds=int(os.getenv("BETCLIC_POLL_INTERVAL_SECONDS", "30")),
             betclic_stream_enabled=_as_bool(os.getenv("BETCLIC_STREAM_ENABLED"), True),
+            spreadex_enabled=_as_bool(os.getenv("SPREADEX_ENABLED"), False),
+            spreadex_max_events=int(os.getenv("SPREADEX_MAX_EVENTS", "24")),
+            spreadex_poll_interval_seconds=int(os.getenv("SPREADEX_POLL_INTERVAL_SECONDS", "30")),
+            spreadex_stream_enabled=_as_bool(os.getenv("SPREADEX_STREAM_ENABLED"), True),
         )

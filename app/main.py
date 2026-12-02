@@ -27,6 +27,7 @@ from .sources.betsson import BetssonSource
 from .sources.cloudbet_public import CloudbetPublicSource
 from .sources.betclic import BetclicSource
 from .sources.duelbits import DuelbitsSource
+from .sources.spreadex import SpreadexSource
 from .sources.demo import DemoSource
 from .sources.odds_api import TheOddsApiSource
 from .sources.generic_json import load_generic_sources
@@ -214,6 +215,10 @@ def create_app(settings: Settings | None = None, catalog=None) -> FastAPI:
     if settings.betclic_enabled and selected("betclic"):
         source = BetclicSource(settings, raw_repository=repository)
         source.stream_autostart = settings.autonomous_collection_enabled and settings.betclic_stream_enabled
+        sources.append(source)
+    if settings.spreadex_enabled and selected("spreadex"):
+        source = SpreadexSource(settings, raw_repository=repository)
+        source.stream_autostart = settings.autonomous_collection_enabled and settings.spreadex_stream_enabled
         sources.append(source)
     platform_collectors = (
         (settings.vave_enabled, "vave", VaveSource, settings.vave_stream_enabled),

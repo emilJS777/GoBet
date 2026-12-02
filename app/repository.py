@@ -79,6 +79,19 @@ class QuoteRepository:
                     """
                 )
                 connection.execute("PRAGMA user_version = 1")
+            if version < 2:
+                # Older Softlabs releases also used a separate h2h market and
+                # non-canonical Double Chance outcomes, blocking cross-book scans.
+                connection.execute(
+                    """
+                    DELETE FROM quotes
+                    WHERE source IN (
+                        'vave', 'ivibet', 'national-casino', 'bizzo',
+                        'hellspin', 'slotsgem', 'dragonslots'
+                    ) AND market IN ('h2h', 'double_chance')
+                    """
+                )
+                connection.execute("PRAGMA user_version = 2")
 
     @staticmethod
     def _values(quote: Quote) -> tuple[str, ...]:

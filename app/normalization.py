@@ -27,6 +27,15 @@ DEFAULT_TEAM_ALIASES = {
     "qpr": "queens park rangers",
     "psg": "paris saint germain",
     "bayern": "bayern munich",
+    "barcelone": "barcelona",
+    "ipswich": "ipswich town",
+    "hertha berlin": "hertha bsc",
+    "inter milano": "inter milan",
+    "genoa cfc": "genoa",
+    "dynamo dresden": "sg dynamo dresden",
+    "stuttgart": "vfb stuttgart",
+    "tottenham": "tottenham hotspur",
+    "hull": "hull city",
 }
 
 
@@ -70,7 +79,7 @@ def normalize_team(value: str, aliases: dict[str, str] | None = None) -> str:
     value = value.casefold().replace("&", " and ")
     # Unicode letters/numbers preserve Armenian, Cyrillic and Latin identities.
     tokens = re.findall(r"[^\W\d_]+|\d+", value, flags=re.UNICODE)
-    tokens = [token for token in tokens if token not in {"fc", "cf"}]
+    tokens = [token for token in tokens if token not in {"fc", "cf", "afc"}]
     normalized = " ".join(tokens)
     normalized = DEFAULT_TEAM_ALIASES.get(normalized, normalized)
     if aliases:

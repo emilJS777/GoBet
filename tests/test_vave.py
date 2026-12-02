@@ -84,8 +84,8 @@ def test_vave_maps_only_complete_verified_markets():
     quotes = parse_platform_event(event, relations, NOW)
     assert len(quotes) == 14
     assert {(q.market, q.outcome) for q in quotes} >= {
-        ("h2h", "home"), ("h2h", "draw"), ("h2h", "away"),
-        ("double_chance", "home_or_draw"), ("totals", "over"),
+        ("moneyline_3way", "home"), ("moneyline_3way", "draw"), ("moneyline_3way", "away"),
+        ("double_chance", "home_draw"), ("totals", "over"),
         ("asian_handicap", "away"), ("btts", "yes"), ("odd_even", "even"),
     }
     total = next(q for q in quotes if q.market == "totals")
@@ -191,3 +191,15 @@ def test_softlabs_definition_mismatch_fails_closed():
     next(item for item in invalid if item["i"] == 503)["n"] = "Both teams to score"
     with pytest.raises(RuntimeError, match="market 503"):
         validate_market_definitions(invalid, AUTHORITATIVE_OUTCOMES)
+
+
+def test_all_softlabs_outcomes_are_understood_by_engine():
+    from app.markets import outcomes_for_market
+    event, relations = fixture()
+    quotes = parse_platform_event(event, relations, NOW)
+    assert quotes
+    for quote in quotes:
+        assert quote.outcome in outcomes_for_market(quote.market), (quote.market, quote.outcome)
+    assert {quote.outcome for quote in quotes if quote.market == "double_chance"} == {
+        "home_draw", "home_away", "draw_away",
+    }

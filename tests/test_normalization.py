@@ -46,3 +46,20 @@ def test_event_matcher_never_merges_different_numeric_team_names():
     second = quote("B", "away", "2.1", home="Team 11 A", away="Team 11 B")
     groups = group_events([first, second])
     assert len(groups) == 2
+
+
+def test_club_prefix_and_curated_event_aliases():
+    pairs = [
+        ("AFC Bournemouth", "Bournemouth"),
+        ("Barcelone", "Barcelona"),
+        ("Ipswich", "Ipswich Town"),
+        ("Hertha Berlin", "Hertha BSC"),
+        ("Inter Milano", "Inter Milan"),
+        ("Genoa CFC", "Genoa"),
+        ("Dynamo Dresden", "SG Dynamo Dresden"),
+        ("Stuttgart", "VfB Stuttgart"),
+        ("Tottenham", "Tottenham Hotspur"),
+        ("Hull", "Hull City"),
+    ]
+    for left, right in pairs:
+        assert normalize_team(left) == normalize_team(right), (left, right)
