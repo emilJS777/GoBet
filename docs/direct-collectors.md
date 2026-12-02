@@ -259,3 +259,66 @@ N1Bet не включён: его prematch discovery требует query string
 ## Canonical arbitration keys
 
 Softlabs 1X2 нормализуется в `moneyline_3way`, Double Chance — в `home_draw/home_away/draw_away`. SQLite migration v2 удаляет старые `h2h` и неcanonical Double Chance только для affected Softlabs sources. Это предотвращает разделение одного рынка на разные cache keys и отбраковку валидных исходов движком.
+
+
+
+## Десять дополнительных production-источников
+
+### Polymarket
+
+- Gamma discovery: `https://gamma-api.polymarket.com/events?closed=false&tag_slug=soccer&order=volume24hr`.
+- Только main soccer events с тремя binary `sportsMarketType=moneyline` markets: home/draw/away.
+- Decimal odds = `1 / bestAsk` для Yes token. `outcomePrices`, midpoint и `lastTradePrice` не используются. Минимальный ask дополнительно сверялся с `https://clob.polymarket.com/book?token_id=...`.
+- URL: `https://polymarket.com/event/{eventSlug}`.
+
+### Winamax
+
+- Публичный UOF Socket.IO polling: handshake → `40` → one-shot `42["m",{"route":"home"}]`; WebSocket upgrade и Chromium не нужны.
+- Только `sportId=1`, `status=PREMATCH`, `mainBetId` с `marketId=1`, `template=3way`, `specialBetValue=type=prematch` и три доступных `1/x/2` outcomes.
+- URL: `https://www.winamax.fr/paris-sportifs/match/{matchId}`.
+
+### SX Bet
+
+- Разрешённый SSR `/soccer/english-premier-league/1X2`, script `__NEXT_DATA__`.
+- Только `TEAM_ONE_1X2`, `TIE_1X2`, `TEAM_TWO_1X2` в режиме CLOB. Отсутствующий ask не восстанавливается и не заменяется другим полем.
+- Для `bestOddsOutcomeTwo`: `probability = value / 1e18`, decimal odds = `100 / (100 - probability)`.
+- URL: `https://sx.bet/soccer/english-premier-league/event/{eventId}/1X2`.
+
+### Maxbet
+
+- Public `GET /restapi/offer/en/top/mob` с обычным идентифицирующим `GoBetCollector` client. Отдельный `PUT /restapi/offer/en/matchMapForTipTypes` использовался для сверки 1X2.
+- Только `sport=S`, `status=0`, `blocked=false`, полный набор decimal `odds.1/2/3 → home/draw/away`.
+- URL содержит `leagueId`, `matchId` и командный slug. `/robots.txt` сейчас возвращает Angular index вместо robots-директив; это обрабатывается как отсутствующий robots file, а не как разрешение обходить блокировки.
+
+### 20Bet
+
+- Отдельный бренд на уже проверенном Softlabs protocol: `https://platform.20bet.com/api/event/list` и authoritative market/outcome definitions.
+- Используются те же fail-closed mappings, что Vave: 1X2, Double Chance, DNB, totals, Asian handicap/totals и BTTS. Неполные/unknown boards пропускаются.
+- URL: `/en/prematch/football/{leagueId}-{slug}/{eventId}-{slug}`.
+
+### Unibet
+
+- Только разрешённые SSR pages `/paris-tous-sports` и `/paris-football/...`. Закрытые robots `/services-api/` и `/lvs-api/` не вызываются.
+- Discovery содержит event links; detail `serverApp-state` даёт `parsedStart`, `sportCode=FOOT`, участников и основной `WIN_DRAW_WIN` (`marketTypeId=1`, `periodId=100`, `period=90 Mins`).
+- Только не hidden и не suspended outcomes. Максимум 10 detail pages, два одновременных запроса, poll 60 seconds.
+
+### PMU
+
+- Публичный Kambi flow: landing layout → event IDs → `eu.offering-api.kambicdn.com/offering/v2018/pmusportsfr/betoffer/event/{ids}`.
+- Только `FOOTBALL`, `NOT_STARTED`, main Full Time `criterion.id=1001159858`, `betOfferType.id=2` и `OPEN` outcomes `OT_ONE/OT_CROSS/OT_TWO`.
+- Kambi integer price делится на 1000 (`1240 → 1.240`). Event URL строится из локализованных `path.name` и participant names, которые совпадают с реальными PMU routes.
+
+### Vbet и DAZN Bet
+
+- Два отдельных бренда используют публичный BetConstruct Swarm `wss://swarm-2.vbet.fr/` с разными `site_id`: Vbet `277`, DAZN Bet `18766873`.
+- Один bounded connection на poll, `subscribe=false`; после получения promoted Soccer snapshot соединение закрывается. Браузер в collector не используется.
+- Только prematch `P1XP2` (`P1/X/P2`) с совпадающими именами команд и полным активным набором цен. Live и blocked games пропускаются.
+- Vbet URL: `/paris-sportifs/match/Soccer/{region}/{competitionId}/{gameId}`; DAZN Bet: `/sports/match/...`. Общий protocol не является утверждением о независимой линии.
+
+### Genybet
+
+- Разрешённый SSR `sport.genybet.fr/football/angleterre/premier-league?channel=WEB` содержит Nuxt state с event `id/url/start` и основным `Qui va gagner le match ?`.
+- Provider JavaScript **не выполняется**. Текстовый parser только разбирает balanced blocks и primitive IIFE aliases для `status`/`isEmptyChoice`; цена берётся из литерального `oddsDisplay`.
+- Неизвестный alias, пустая/неполная цена, suspended/empty outcome или несовпадение команд отклоняет событие. URL: `/evenement/{id}-{slug}`.
+
+Virgin Bet и LiveScore Bet исследовались, но не подключены: `gateway.virginbet.com/robots.txt` и `gateway-uk.livescorebet.com/robots.txt` содержат `User-agent: *; Disallow: /`. Их gateway data не используется.

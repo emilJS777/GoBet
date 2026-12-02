@@ -28,6 +28,14 @@ from .sources.cloudbet_public import CloudbetPublicSource
 from .sources.betclic import BetclicSource
 from .sources.duelbits import DuelbitsSource
 from .sources.spreadex import SpreadexSource
+from .sources.polymarket import PolymarketSource
+from .sources.winamax import WinamaxSource
+from .sources.sxbet import SXBetSource
+from .sources.maxbet import MaxbetSource
+from .sources.unibet import UnibetSource
+from .sources.pmu import PMUSource
+from .sources.daznbet import DAZNBetSource, VbetSource
+from .sources.genybet import GenybetSource
 from .sources.demo import DemoSource
 from .sources.odds_api import TheOddsApiSource
 from .sources.generic_json import load_generic_sources
@@ -38,7 +46,7 @@ from .sources.smarkets import SmarketsSource
 from .sources.shuffle import ShuffleSource
 from .sources.vave import (
     BizzoSource, DragonSlotsSource, HellSpinSource, IvibetSource,
-    NationalCasinoSource, SlotsGemSource, VaveSource,
+    NationalCasinoSource, SlotsGemSource, TwentyBetSource, VaveSource,
 )
 from .sources.stake import StakeSource
 
@@ -220,7 +228,24 @@ def create_app(settings: Settings | None = None, catalog=None) -> FastAPI:
         source = SpreadexSource(settings, raw_repository=repository)
         source.stream_autostart = settings.autonomous_collection_enabled and settings.spreadex_stream_enabled
         sources.append(source)
+    independent_collectors = (
+        (settings.polymarket_enabled, "polymarket", PolymarketSource, settings.polymarket_stream_enabled),
+        (settings.winamax_enabled, "winamax", WinamaxSource, settings.winamax_stream_enabled),
+        (settings.sx_bet_enabled, "sx-bet", SXBetSource, settings.sx_bet_stream_enabled),
+        (settings.maxbet_enabled, "maxbet", MaxbetSource, settings.maxbet_stream_enabled),
+        (settings.unibet_enabled, "unibet", UnibetSource, settings.unibet_stream_enabled),
+        (settings.pmu_enabled, "pmu", PMUSource, settings.pmu_stream_enabled),
+        (settings.vbet_enabled, "vbet", VbetSource, settings.vbet_stream_enabled),
+        (settings.genybet_enabled, "genybet", GenybetSource, settings.genybet_stream_enabled),
+        (settings.daznbet_enabled, "daznbet", DAZNBetSource, settings.daznbet_stream_enabled),
+    )
+    for enabled, name, collector, stream_enabled in independent_collectors:
+        if enabled and selected(name):
+            source = collector(settings, raw_repository=repository)
+            source.stream_autostart = settings.autonomous_collection_enabled and stream_enabled
+            sources.append(source)
     platform_collectors = (
+        (settings.twenty_bet_enabled, "20bet", TwentyBetSource, settings.twenty_bet_stream_enabled),
         (settings.vave_enabled, "vave", VaveSource, settings.vave_stream_enabled),
         (settings.ivibet_enabled, "ivibet", IvibetSource, settings.ivibet_stream_enabled),
         (settings.national_casino_enabled, "national-casino", NationalCasinoSource, settings.national_casino_stream_enabled),

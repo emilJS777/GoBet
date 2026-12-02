@@ -185,7 +185,7 @@ class VaveSource:
     snapshot_mode = "delta"
 
     def __init__(self, settings: Settings, transport: httpx.AsyncBaseTransport | None = None, raw_repository=None):
-        prefix = self.name.replace("-", "_")
+        prefix = getattr(self, "settings_prefix", self.name.replace("-", "_"))
         self.max_events = getattr(settings, f"{prefix}_max_events")
         self.poll_interval = max(1, getattr(settings, f"{prefix}_poll_interval_seconds"))
         self.stream_autostart = getattr(settings, f"{prefix}_stream_enabled")
@@ -347,3 +347,10 @@ class DragonSlotsSource(VaveSource):
     name = "dragonslots"
     bookmaker = "DragonSlots"
     domain = "dragonslots.com"
+
+
+class TwentyBetSource(VaveSource):
+    name = "20bet"
+    settings_prefix = "twenty_bet"
+    bookmaker = "20Bet"
+    domain = "20bet.com"
