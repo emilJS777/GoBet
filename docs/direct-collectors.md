@@ -311,7 +311,7 @@ Softlabs 1X2 нормализуется в `moneyline_3way`, Double Chance — �
 ### Vbet и DAZN Bet
 
 - Два отдельных бренда используют публичный BetConstruct Swarm `wss://swarm-2.vbet.fr/` с разными `site_id`: Vbet `277`, DAZN Bet `18766873`.
-- Один bounded connection на poll, `subscribe=false`; после получения promoted Soccer snapshot соединение закрывается. Браузер в collector не используется.
+- Один bounded connection на poll, `subscribe=false`; после получения promoted Soccer snapshot соединение закрывается. Браузер в collector не используется. Generator завершается после poll+pause, чтобы per-host lock освобождался и оба бренда могли работать по очереди на одном Swarm host.
 - Только prematch `P1XP2` (`P1/X/P2`) с совпадающими именами команд и полным активным набором цен. Live и blocked games пропускаются.
 - Vbet URL: `/paris-sportifs/match/Soccer/{region}/{competitionId}/{gameId}`; DAZN Bet: `/sports/match/...`. Общий protocol не является утверждением о независимой линии.
 

@@ -212,10 +212,12 @@ class DAZNBetSource:
         return [quote async for batch in self.fetch_batches() for quote in batch.quotes]
 
     async def stream_batches(self):
-        while True:
-            async for batch in self.fetch_batches():
-                yield batch
-            await asyncio.sleep(self.poll_interval)
+        # ScannerService holds the per-host lock while consuming this generator.
+        # Finish after one poll so Vbet and DAZN Bet can alternate on the shared
+        # Swarm host instead of the first brand blocking the other forever.
+        async for batch in self.fetch_batches():
+            yield batch
+        await asyncio.sleep(self.poll_interval)
 
 
 class VbetSource(DAZNBetSource):

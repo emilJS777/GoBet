@@ -205,6 +205,35 @@ def test_daznbet_websocket_fetch_is_one_shot_and_raw():
     asyncio.run(run())
 
 
+def test_daznbet_stream_finishes_one_poll_to_release_shared_host_lock():
+    payload = make_dazn_response()
+    game = payload["data"]["data"]["region"]["2570001"]["competition"]["538"]["game"]["31605766"]
+    game["start_ts"] = int(datetime(2027, 1, 1, 20, 15, tzinfo=UTC).timestamp())
+
+    class Socket:
+        def __init__(self): self.responses = [
+            json.dumps({"rid": "gobet-session", "code": 0, "data": {"sid": "test"}}),
+            json.dumps(dict(payload, rid="gobet-soccer-promoted", code=0)),
+        ]
+        async def __aenter__(self): return self
+        async def __aexit__(self, *args): return None
+        async def send(self, raw): pass
+        async def recv(self): return self.responses.pop(0)
+
+    def handler(request):
+        return httpx.Response(200, text="User-agent: *\nAllow: /\n")
+
+    async def run():
+        source = DAZNBetSource(
+            Settings(daznbet_enabled=True, daznbet_poll_interval_seconds=1),
+            transport=httpx.MockTransport(handler), connection_factory=lambda *args, **kwargs: Socket(),
+        )
+        batches = [batch async for batch in source.stream_batches()]
+        assert len(batches) == 1 and len(batches[0].quotes) == 3
+
+    asyncio.run(run())
+
+
 def test_vbet_uses_brand_specific_source_and_event_url():
     payload = make_dazn_response()
     region = payload["data"]["data"]["region"]["2570001"]
