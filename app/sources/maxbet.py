@@ -14,6 +14,8 @@ from ..models import Board, Quote, QuoteBatch
 
 BASE_URL = "https://www.maxbet.rs"
 API_URL = f"{BASE_URL}/restapi/offer/en/top/mob"
+CATEGORIES_URL = f"{BASE_URL}/restapi/offer/en/categories/top/gl"
+LEAGUE_URL = f"{BASE_URL}/restapi/offer/en/sport/S/league"
 ROBOTS_URL = f"{BASE_URL}/robots.txt"
 PAGE_URL = f"{BASE_URL}/en/sport-betting/football"
 
@@ -107,7 +109,7 @@ class MaxbetSource:
             return
         parser = RobotFileParser()
         parser.parse(response.text.splitlines())
-        if not parser.can_fetch("GoBetCollector", API_URL) or not parser.can_fetch("GoBetCollector", PAGE_URL):
+        if not all(parser.can_fetch("GoBetCollector", url) for url in (API_URL, CATEGORIES_URL, PAGE_URL)):
             raise RuntimeError("Maxbet robots.txt disallows offer collection")
         self._robots_checked = True
 
@@ -118,26 +120,55 @@ class MaxbetSource:
                 headers={"User-Agent": "GoBetCollector/1.0", "Accept": "application/json"},
             ) as client:
                 await self._check_robots(client)
-                try:
-                    response = await client.get(API_URL, params={"annex": 3, "offset": 70, "mobileVersion": "1.21.26", "locale": "en"})
-                    response.raise_for_status()
-                except httpx.HTTPStatusError as error:
-                    raise RuntimeError(f"Maxbet returned HTTP {error.response.status_code}") from None
-                except httpx.RequestError as error:
-                    raise RuntimeError(f"Maxbet network error: {type(error).__name__}") from None
-                if len(response.content) > 5_000_000:
-                    raise RuntimeError("Maxbet payload exceeds 5 MB")
-                try:
-                    payload = response.json()
-                    events = payload["esMatches"]
-                    if not isinstance(events, list):
-                        raise TypeError
-                except (ValueError, KeyError, TypeError):
-                    raise RuntimeError("Maxbet returned an invalid offer response") from None
-                if self.raw_repository is not None:
-                    self.raw_repository.save_raw_snapshot(self.name, "offer:top:football", payload)
+
+                async def get_json(url: str, raw_endpoint: str) -> dict:
+                    try:
+                        params = {"annex": 3, "mobileVersion": "1.21.27", "locale": "en"}
+                        if url == CATEGORIES_URL:
+                            params.update({"tag": "Top_lige", "leaguesLimit": 10})
+                        response = await client.get(url, params=params)
+                        response.raise_for_status()
+                    except httpx.HTTPStatusError as error:
+                        raise RuntimeError(f"Maxbet returned HTTP {error.response.status_code}") from None
+                    except httpx.RequestError as error:
+                        raise RuntimeError(f"Maxbet network error: {type(error).__name__}") from None
+                    if len(response.content) > 5_000_000:
+                        raise RuntimeError("Maxbet payload exceeds 5 MB")
+                    try:
+                        payload = response.json()
+                    except ValueError:
+                        raise RuntimeError("Maxbet returned invalid JSON") from None
+                    if self.raw_repository is not None:
+                        self.raw_repository.save_raw_snapshot(self.name, raw_endpoint, payload)
+                    return payload
+
+                categories_payload = await get_json(CATEGORIES_URL, "categories:top")
+                categories = categories_payload.get("categories")
+                if not isinstance(categories, list):
+                    raise RuntimeError("Maxbet returned an invalid category response")
+                league_ids: list[str] = []
+                for group in categories:
+                    for league in group.get("children") or []:
+                        if (
+                            league.get("type") == "LEAGUE" and league.get("sport") == "S"
+                            and str(league.get("id", "")).isdigit() and int(league.get("count") or 0) > 0
+                            and str(league["id"]) not in league_ids
+                        ):
+                            league_ids.append(str(league["id"]))
+                events: list[dict] = []
+                for league_id in league_ids[:8]:
+                    payload = await get_json(f"{LEAGUE_URL}/{league_id}/mob", f"league:{league_id}")
+                    league_events = payload.get("esMatches")
+                    if not isinstance(league_events, list):
+                        raise RuntimeError("Maxbet returned an invalid league offer response")
+                    events.extend(item for item in league_events if isinstance(item, dict))
             received_at = datetime.now(UTC)
-            candidates = [item for item in events if isinstance(item, dict) and item.get("sport") == "S" and item.get("id") is not None]
+            candidates_by_id = {
+                str(item["id"]): item
+                for item in events
+                if item.get("sport") == "S" and item.get("id") is not None
+            }
+            candidates = sorted(candidates_by_id.values(), key=lambda item: int(item.get("kickOffTime") or 0))
             seen_boards: set[Board] = set()
             for item in candidates[: self.max_events]:
                 board = Board(self.name, self.bookmaker, str(item["id"]))

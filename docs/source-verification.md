@@ -39,3 +39,7 @@
 | Betcenter | 24 | 8 | CD Calvia–CF Soller 2.07 / 3.60 / 3.05; localized `b69_ep3` market |
 
 Для каждого source получены provider event IDs и detail URLs в самих quotes; homepage не используется как замена. Полный regression suite после добавления collectors: **134 passed**. Следующие обязательные проверки перед выпуском: direct provider-vs-production comparisons, raw SQLite snapshots, bounded worker health, production API counts и desktop/mobile browser clicks. Нулевое число арбитражных возможностей не корректируется искусственно.
+
+### Maxbet recheck
+
+The production feed was independently rechecked after it showed zero quotes. The old `top/mob` response contained basketball only; the official football category/league flow returned **60 real quotes / 20 events**, including Tottenham `1.82 / 3.70 / 4.60` and `/en/sport-betting/football/S/england-premier-league/152506/special/tottenham-v-fulham/24468728`. No stale Maxbet quotes were retained as a substitute for the empty feed.

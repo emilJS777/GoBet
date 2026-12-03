@@ -178,7 +178,11 @@ def test_maxbet_fetch_spa_robots_fallback_and_removed_board():
     def handler(request):
         if request.url.path == "/robots.txt":
             return httpx.Response(200, text="<html>Angular application</html>", headers={"content-type": "text/html"})
-        return httpx.Response(200, json={"esMatches": responses.pop(0)})
+        if request.url.path == "/restapi/offer/en/categories/top/gl":
+            return httpx.Response(200, json={"categories": [{"children": [{"id": "152506", "type": "LEAGUE", "sport": "S", "count": 1}]}]})
+        if request.url.path == "/restapi/offer/en/sport/S/league/152506/mob":
+            return httpx.Response(200, json={"esMatches": responses.pop(0)})
+        return httpx.Response(404)
 
     async def run():
         raw = Raw()
@@ -188,7 +192,7 @@ def test_maxbet_fetch_spa_robots_fallback_and_removed_board():
         second = [batch async for batch in source.fetch_batches()]
         assert len(second) == 1 and second[0].quotes == ()
         assert second[0].clear_boards[0].source_event_id == "24468720"
-        assert raw.endpoints == ["offer:top:football"] * 2
+        assert raw.endpoints == ["categories:top", "league:152506"] * 2
 
     asyncio.run(run())
 

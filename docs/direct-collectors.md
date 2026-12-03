@@ -351,3 +351,7 @@ export COLLECTION_SOURCES='cloudbet-public,smarkets,matchbook,betsson,shuffle,du
 ```
 
 Не включались источники с CAPTCHA/Cloudflare/Vercel challenge, HTTP 451, `robots.txt Disallow: /`, authentication-only feeds или неподтверждённым event mapping. Такие ответы не обходятся и не подменяются demo/cached quotes.
+
+### Maxbet freshness recovery
+
+The previous `top/mob` response became basketball-only. The collector now follows the official public football navigation: `categories/top/gl?tag=Top_lige` discovers up to eight soccer leagues, then `sport/S/league/{id}/mob` supplies upcoming matches. Only `sport=S`, `status=0`, unblocked events with complete `1/2/3` decimal 1X2 prices are accepted. This avoids treating an empty or different-sport response as a valid football snapshot.
