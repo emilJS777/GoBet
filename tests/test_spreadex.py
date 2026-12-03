@@ -19,7 +19,7 @@ def panel_item():
         "inPlayStatus": "S",
         "isHidden": False,
         "isGreyed": False,
-        "eventStartTimeMs": 1796239800000,
+        "eventStartTimeMs": 1798836000000,
         "teamKit": {"team1Name": "Chelsea", "team2Name": "Crystal Palace"},
     }
 

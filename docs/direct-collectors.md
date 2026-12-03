@@ -322,3 +322,32 @@ Softlabs 1X2 нормализуется в `moneyline_3way`, Double Chance — �
 - Неизвестный alias, пустая/неполная цена, suspended/empty outcome или несовпадение команд отклоняет событие. URL: `/evenement/{id}-{slug}`.
 
 Virgin Bet и LiveScore Bet исследовались, но не подключены: `gateway.virginbet.com/robots.txt` и `gateway-uk.livescorebet.com/robots.txt` содержат `User-agent: *; Disallow: /`. Их gateway data не используется.
+
+## Десять дополнительных production collectors — 3 декабря 2026
+
+Все источники ниже включены отдельными `*_ENABLED` настройками и не требуют платного агрегатора. Ответы ограничены по размеру, сохраняются в `raw_snapshots`, передаются per-event `QuoteBatch`; снятые события удаляются через board replacement. Названия рынков и исходов проверяются до создания quote. Общий протокол нескольких брендов не является доказательством независимого формирования цены.
+
+| Source | Production protocol и проверенный mapping | Event-detail URL |
+|---|---|---|
+| **Bwin** | `www.bwin.fr/fr/sports/api/widget/widgetdata`, widget `upcominggrid`; только Football PairGame, main RegularTime 3way, visible options. Draw определяется по `optionTypes=["Draw"]`, decimal `price.odds`. | `/fr/sports/tournois/{slug}-{providerId}` |
+| **Paf** | Kambi coupon `coupon/v2018/paf/coupon/1679.json` для discovery и `offering/v2018/paf/betoffer/event/{ids}`; только main full-time 1X2, `OT_ONE/OT_CROSS/OT_TWO`, `OPEN`, integer odds `/1000`. | `https://www.paf.fi/en/vedonlyonti#event/{id}` |
+| **Sporting Index** | Публичная fixed-odds модель `sports/model/api/SubscribeModel`; только Match Result, active viewable selections, decimal `1 + numerator/denominator`. | `/sports/en-GB/spread-betting/football/{league}/{event}/fo/p{pricingPageId}` |
+| **BetGoodwin** | Публичный WAMP `sportsapi.betgoodwin.co.uk/v2`, operator `4124`, `initialDump` текущего UTC-day upcoming topic. Только Football `statusId=1`, future start, `displayKey=b69_ep3`, `eventPartId=3`, ровно три active outcomes/offers. | `/en/sport/match/{matchId}` |
+| **Betcenter** | Тот же разрешённый WAMP protocol, operator `4603`, language `nl`; используется стабильный `displayKey=b69_ep3`, а не локализованное имя рынка. Origin повторяет публичный browser flow. | `/sports/match/{matchId}` |
+| **Predict.fun** | Разрешённый SSR RSC `/markets/sports` для metadata и public WebSocket `predictTopOfBook/{marketId}`; только soccer `SPORTS_MONEYLINE`, `REGISTERED`, trading enabled, future start. Используется только `bestAsk`, decimal odds `1 / ask`, никаких midpoint/last-trade prices. | `/market/{category_id}` |
+| **Futuur** | `api.futuur.com/v1.5/questions/` и order book с `currency_mode=real_money`, `position=long`; только `real_currency_available`, active outcomes и минимальный ask. Play-money не читается и не смешивается с реальными деньгами. | `/q/{questionId}/{slug}` |
+| **Divvy Bet** | `api.divvy.bet/games`; только pending non-live games, active moneyline outcomes `betTypeId 0/1/2` и decimal odds. | `/games?gameId={id}&take=1` (provider JSON detail) |
+| **Ladbrokes** | `prematch-homepage-service/sport-schedule/services/prematch-homepage/next` с публичными `x-eb-*` headers; только non-live `MATCH RESULT`, resultCode `1/2/3`, `oddValue/100`. | `/en/sports/#!/calcio/{competition}/{aliasUrl}` |
+| **BetOpenly** | `api.betopenly.com/v1/events/GAME/upcoming-preview`; только Soccer с полными OVER/UNDER и full-game total line. P2P profit multiplier преобразуется как decimal `1 + value`. | `/v1/events/GAME/upcoming-preview?eventId={uuid}` |
+
+Пример production-конфигурации после отдельной проверки ответов:
+
+```bash
+export DEMO_AUTOLOAD=false
+export AUTONOMOUS_COLLECTION_ENABLED=true
+export COLLECTION_MAX_PARALLEL=35
+export COLLECTION_SOURCE_PARALLELISM=2
+export COLLECTION_SOURCES='cloudbet-public,smarkets,matchbook,betsson,shuffle,duelbits,betclic,spreadex,vave,ivibet,national-casino,bizzo,hellspin,slotsgem,dragonslots,polymarket,winamax,sx-bet,maxbet,20bet,unibet,pmu,vbet,genybet,daznbet,bwin,paf,sporting-index,betgoodwin,betcenter,predict,futuur,divvy,ladbrokes,betopenly'
+```
+
+Не включались источники с CAPTCHA/Cloudflare/Vercel challenge, HTTP 451, `robots.txt Disallow: /`, authentication-only feeds или неподтверждённым event mapping. Такие ответы не обходятся и не подменяются demo/cached quotes.

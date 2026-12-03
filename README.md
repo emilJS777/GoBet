@@ -97,7 +97,7 @@ Cloudbet и Stake скачивают competitions/fixtures параллельн�
 
 ## Public sources without an aggregator key
 
-Реализованы production collectors для **Cloudbet, BC.Game, Smarkets, Matchbook, Betsson, Shuffle, Vave, Ivibet, National Casino, Bizzo Casino, HellSpin, SlotsGem, DragonSlots, Duelbits, Betclic и Spreadex**, а также Roobet/Betby при доступности feed. Текущий production allowlist дополнен десятью источниками: **Polymarket, Winamax, SX Bet, Maxbet, 20Bet, Unibet, PMU, Vbet, Genybet и DAZN Bet** — всего 25 реальных книг/exchanges. Общие white-label protocols не означают независимое формирование цен; у каждого бренда отдельный worker, bookmaker board и raw snapshot. Все collectors работают напрямую, без `ODDS_API_IO_KEY` и без Chromium в production. Настройки находятся в `.env.example`, протоколы — в `docs/direct-collectors.md`, фактические проверки — в `docs/source-verification.md`.
+Реализованы production collectors для **Cloudbet, BC.Game, Smarkets, Matchbook, Betsson, Shuffle, Vave, Ivibet, National Casino, Bizzo Casino, HellSpin, SlotsGem, DragonSlots, Duelbits, Betclic и Spreadex**, а также Roobet/Betby при доступности feed. Production allowlist содержит **35 реальных книг/exchanges**: предыдущие 25 плюс **Bwin, Paf, Sporting Index, BetGoodwin, Betcenter, Predict.fun, Futuur, Divvy Bet, Ladbrokes и BetOpenly**. Общие white-label protocols не означают независимое формирование цен; у каждого бренда отдельный worker, bookmaker board и raw snapshot. Все collectors работают напрямую, без `ODDS_API_IO_KEY` и без Chromium в production. Настройки находятся в `.env.example`, протоколы — в `docs/direct-collectors.md`, фактические проверки — в `docs/source-verification.md`.
 
 ## Odds-API.io: десятки букмекеров и realtime
 

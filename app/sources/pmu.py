@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 import re
 import unicodedata
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from urllib.robotparser import RobotFileParser
 
@@ -58,7 +58,10 @@ def pmu_event_url(event: dict) -> str | None:
     return f"{BASE_URL}/sport/{path}/{home_slug}---{away_slug}/{event_id}"
 
 
-def parse_pmu_event(event: dict, offers: list[dict], received_at: datetime) -> list[Quote]:
+def parse_pmu_event(
+    event: dict, offers: list[dict], received_at: datetime,
+    source_name: str = "pmu", bookmaker: str = "PMU", url_builder=pmu_event_url,
+) -> list[Quote]:
     try:
         if event.get("sport") != "FOOTBALL" or event.get("state") != "NOT_STARTED":
             return []
@@ -95,11 +98,11 @@ def parse_pmu_event(event: dict, offers: list[dict], received_at: datetime) -> l
             prices[code] = odds
         if set(prices) != {"home", "draw", "away"}:
             continue
-        event_url = pmu_event_url(event)
+        event_url = url_builder(event)
         if event_url is None:
             return []
         return [Quote(
-            source="pmu", bookmaker="PMU", source_event_id=event_id,
+            source=source_name, bookmaker=bookmaker, source_event_id=event_id,
             sport="soccer", league=league, home_team=home, away_team=away,
             starts_at=starts_at, market="moneyline_3way", outcome=outcome, odds=odds,
             period="full_time", collected_at=received_at, url=event_url,
@@ -115,9 +118,10 @@ class PMUSource:
     snapshot_mode = "delta"
 
     def __init__(self, settings: Settings, transport: httpx.AsyncBaseTransport | None = None, raw_repository=None):
-        self.max_events = settings.pmu_max_events
-        self.poll_interval = max(1, settings.pmu_poll_interval_seconds)
-        self.stream_autostart = settings.pmu_stream_enabled
+        prefix = getattr(self, "settings_prefix", self.name.replace("-", "_"))
+        self.max_events = getattr(settings, f"{prefix}_max_events")
+        self.poll_interval = max(1, getattr(settings, f"{prefix}_poll_interval_seconds"))
+        self.stream_autostart = getattr(settings, f"{prefix}_stream_enabled")
         self.transport = transport
         self.raw_repository = raw_repository
         self._active_boards: set[Board] = set()
@@ -141,18 +145,25 @@ class PMUSource:
             response = await client.get(url, params=params)
             response.raise_for_status()
         except httpx.HTTPStatusError as error:
-            raise RuntimeError(f"PMU returned HTTP {error.response.status_code}") from None
+            raise RuntimeError(f"{self.bookmaker} returned HTTP {error.response.status_code}") from None
         except httpx.RequestError as error:
-            raise RuntimeError(f"PMU network error: {type(error).__name__}") from None
+            raise RuntimeError(f"{self.bookmaker} network error: {type(error).__name__}") from None
         if len(response.content) > 5_000_000:
-            raise RuntimeError("PMU payload exceeds 5 MB")
+            raise RuntimeError(f"{self.bookmaker} payload exceeds 5 MB")
         try:
             payload = response.json()
         except ValueError:
-            raise RuntimeError("PMU returned invalid JSON") from None
+            raise RuntimeError(f"{self.bookmaker} returned invalid JSON") from None
         if self.raw_repository is not None:
             self.raw_repository.save_raw_snapshot(self.name, raw_endpoint, payload)
         return payload
+
+    async def _event_ids(self, client: httpx.AsyncClient) -> list[str]:
+        layout = await self._get_json(client, LAYOUT_URL, {"lang": "fr-MC", "market": "FR"}, "layout:landingpage")
+        return layout_event_ids(layout)
+
+    def event_url(self, event: dict) -> str | None:
+        return pmu_event_url(event)
 
     async def fetch_batches(self):
         async with self._poll_lock:
@@ -161,8 +172,7 @@ class PMUSource:
                 headers={"User-Agent": "GoBetCollector/1.0", "Accept": "application/json"},
             ) as client:
                 await self._check_robots(client)
-                layout = await self._get_json(client, LAYOUT_URL, {"lang": "fr-MC", "market": "FR"}, "layout:landingpage")
-                event_ids = layout_event_ids(layout)[: self.max_events]
+                event_ids = (await self._event_ids(client))[: self.max_events]
                 payload = {"betOffers": [], "events": []}
                 if event_ids:
                     payload = await self._get_json(client, f"{OFFERING_URL}/{','.join(event_ids)}", {
@@ -170,7 +180,7 @@ class PMUSource:
                         "lang": "fr_MC", "market": "FR", "onlyMain": "true",
                     }, "betoffer:main")
             if not isinstance(payload.get("events"), list) or not isinstance(payload.get("betOffers"), list):
-                raise RuntimeError("PMU returned an invalid betoffer response")
+                raise RuntimeError(f"{self.bookmaker} returned an invalid betoffer response")
             received_at = datetime.now(UTC)
             events = {str(event.get("id")): event for event in payload["events"] if isinstance(event, dict) and event.get("id") is not None}
             offers_by_event: dict[str, list[dict]] = {}
@@ -184,7 +194,10 @@ class PMUSource:
                     continue
                 board = Board(self.name, self.bookmaker, event_id)
                 seen_boards.add(board)
-                quotes = parse_pmu_event(event, offers_by_event.get(event_id, []), received_at)
+                quotes = parse_pmu_event(
+                    event, offers_by_event.get(event_id, []), received_at,
+                    source_name=self.name, bookmaker=self.bookmaker, url_builder=self.event_url,
+                )
                 yield QuoteBatch(tuple(quotes), replace_boards=True, clear_boards=() if quotes else (board,))
             for board in self._active_boards - seen_boards:
                 yield QuoteBatch((), replace_boards=True, clear_boards=(board,))
@@ -194,7 +207,53 @@ class PMUSource:
         return [quote async for batch in self.fetch_batches() for quote in batch.quotes]
 
     async def stream_batches(self):
-        while True:
-            async for batch in self.fetch_batches():
-                yield batch
-            await asyncio.sleep(self.poll_interval)
+        # PMU and Paf share the Kambi host lock; finish one poll so both run.
+        async for batch in self.fetch_batches():
+            yield batch
+        await asyncio.sleep(self.poll_interval)
+
+
+
+class PafSource(PMUSource):
+    name = "paf"
+    bookmaker = "Paf"
+    page_url = "https://www.paf.fi/en/vedonlyonti"
+
+    async def _check_robots(self, client: httpx.AsyncClient) -> None:
+        if self._robots_checked:
+            return
+        response = await client.get("https://www.paf.fi/robots.txt")
+        if response.status_code != 200:
+            raise RuntimeError(f"Paf robots.txt unavailable: HTTP {response.status_code}")
+        parser = RobotFileParser()
+        parser.parse(response.text.splitlines())
+        if not parser.can_fetch("GoBetCollector", self.page_url):
+            raise RuntimeError("Paf robots.txt disallows sports collection")
+        self._robots_checked = True
+
+    async def _event_ids(self, client: httpx.AsyncClient) -> list[str]:
+        now = datetime.now(UTC)
+        start = (now - timedelta(hours=1)).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+        end = (now + timedelta(days=7)).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+        payload = await self._get_json(client, "https://eu.offering-api.kambicdn.com/coupon/v2018/paf/coupon/1679.json", {
+            "categoryGroup": "list_view_competitions", "channel_id": 1, "client_id": 200,
+            "endTime": end, "lang": "en_GB", "market": "FI", "maxNoOfEvents": 50,
+            "minNoOfEvents": 0, "startTime": start,
+        }, "coupon:1679")
+        events = payload.get("events", [])
+        if not isinstance(events, list):
+            raise RuntimeError("Paf returned an invalid coupon response")
+        result: list[str] = []
+        seen: set[str] = set()
+        for item in events:
+            event_id = str(item.get("event", {}).get("id") or "")
+            if event_id and event_id not in seen:
+                seen.add(event_id)
+                result.append(event_id)
+        return result
+
+    def event_url(self, event: dict) -> str | None:
+        try:
+            return f"https://www.paf.fi/en/vedonlyonti#event/{int(event['id'])}"
+        except (KeyError, TypeError, ValueError):
+            return None

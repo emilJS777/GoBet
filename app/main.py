@@ -27,14 +27,21 @@ from .sources.betsson import BetssonSource
 from .sources.cloudbet_public import CloudbetPublicSource
 from .sources.betclic import BetclicSource
 from .sources.duelbits import DuelbitsSource
-from .sources.spreadex import SpreadexSource
+from .sources.spreadex import SpreadexSource, SportingIndexSource
 from .sources.polymarket import PolymarketSource
 from .sources.winamax import WinamaxSource
 from .sources.sxbet import SXBetSource
 from .sources.maxbet import MaxbetSource
 from .sources.unibet import UnibetSource
-from .sources.pmu import PMUSource
+from .sources.pmu import PMUSource, PafSource
 from .sources.daznbet import DAZNBetSource, VbetSource
+from .sources.bwin import BwinSource
+from .sources.ladbrokes import LadbrokesSource
+from .sources.divvy import DivvySource
+from .sources.betopenly import BetOpenlySource
+from .sources.futuur import FutuurSource
+from .sources.predict import PredictSource
+from .sources.wamp import BetGoodwinSource, BetcenterSource
 from .sources.genybet import GenybetSource
 from .sources.demo import DemoSource
 from .sources.odds_api import TheOddsApiSource
@@ -238,6 +245,16 @@ def create_app(settings: Settings | None = None, catalog=None) -> FastAPI:
         (settings.vbet_enabled, "vbet", VbetSource, settings.vbet_stream_enabled),
         (settings.genybet_enabled, "genybet", GenybetSource, settings.genybet_stream_enabled),
         (settings.daznbet_enabled, "daznbet", DAZNBetSource, settings.daznbet_stream_enabled),
+        (settings.bwin_enabled, "bwin", BwinSource, settings.bwin_stream_enabled),
+        (settings.paf_enabled, "paf", PafSource, settings.paf_stream_enabled),
+        (settings.sporting_index_enabled, "sporting-index", SportingIndexSource, settings.sporting_index_stream_enabled),
+        (settings.betgoodwin_enabled, "betgoodwin", BetGoodwinSource, settings.betgoodwin_stream_enabled),
+        (settings.betcenter_enabled, "betcenter", BetcenterSource, settings.betcenter_stream_enabled),
+        (settings.predict_enabled, "predict", PredictSource, settings.predict_stream_enabled),
+        (settings.futuur_enabled, "futuur", FutuurSource, settings.futuur_stream_enabled),
+        (settings.divvy_enabled, "divvy", DivvySource, settings.divvy_stream_enabled),
+        (settings.ladbrokes_enabled, "ladbrokes", LadbrokesSource, settings.ladbrokes_stream_enabled),
+        (settings.betopenly_enabled, "betopenly", BetOpenlySource, settings.betopenly_stream_enabled),
     )
     for enabled, name, collector, stream_enabled in independent_collectors:
         if enabled and selected(name):

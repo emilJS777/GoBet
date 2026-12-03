@@ -34,7 +34,7 @@ def _price(selection: dict) -> Decimal | None:
     return price if Decimal("1") < price <= Decimal("1000") else None
 
 
-def spreadex_event_url(item: dict, league: str) -> str | None:
+def spreadex_event_url(item: dict, league: str, base_url: str = BASE_URL) -> str | None:
     try:
         page_id = int(item["pricingPageId"])
         event_slug = _slug(item["name"])
@@ -43,10 +43,13 @@ def spreadex_event_url(item: dict, league: str) -> str | None:
         return None
     if not event_slug or not league_slug:
         return None
-    return f"{BASE_URL}/sports/en-GB/spread-betting/football/{league_slug}/{event_slug}/fo/p{page_id}"
+    return f"{base_url}/sports/en-GB/spread-betting/football/{league_slug}/{event_slug}/fo/p{page_id}"
 
 
-def parse_spreadex_event(item: dict, selections: list[dict], league: str, received_at: datetime) -> list[Quote]:
+def parse_spreadex_event(
+    item: dict, selections: list[dict], league: str, received_at: datetime,
+    source_name: str = "spreadex", bookmaker: str = "Spreadex", base_url: str = BASE_URL,
+) -> list[Quote]:
     try:
         if item.get("isHidden") or item.get("isGreyed") or item.get("fixedOddsStatus") != 1 or item.get("inPlayStatus") != "S":
             return []
@@ -85,10 +88,10 @@ def parse_spreadex_event(item: dict, selections: list[dict], league: str, receiv
         outcomes[outcome] = price
     if set(outcomes) != {"home", "draw", "away"}:
         return []
-    event_url = spreadex_event_url(item, league)
+    event_url = spreadex_event_url(item, league, base_url)
     return [Quote(
-        source="spreadex",
-        bookmaker="Spreadex",
+        source=source_name,
+        bookmaker=bookmaker,
         source_event_id=page_id,
         sport="soccer",
         league=league,
@@ -111,10 +114,16 @@ class SpreadexSource:
     is_demo = False
     snapshot_mode = "delta"
 
+    base_url = BASE_URL
+    page_url = PAGE_URL
+    panel_ref = PANEL_REF
+    items_ref = ITEMS_REF
+
     def __init__(self, settings: Settings, transport: httpx.AsyncBaseTransport | None = None, raw_repository=None):
-        self.max_events = settings.spreadex_max_events
-        self.poll_interval = max(1, settings.spreadex_poll_interval_seconds)
-        self.stream_autostart = settings.spreadex_stream_enabled
+        prefix = getattr(self, "settings_prefix", self.name.replace("-", "_"))
+        self.max_events = getattr(settings, f"{prefix}_max_events")
+        self.poll_interval = max(1, getattr(settings, f"{prefix}_poll_interval_seconds"))
+        self.stream_autostart = getattr(settings, f"{prefix}_stream_enabled")
         self.transport = transport
         self.raw_repository = raw_repository
         self._active_boards: set[Board] = set()
@@ -124,18 +133,18 @@ class SpreadexSource:
     async def _check_robots(self, client: httpx.AsyncClient) -> None:
         if self._robots_checked:
             return
-        response = await client.get(f"{BASE_URL}/robots.txt")
+        response = await client.get(f"{self.base_url}/robots.txt")
         if response.status_code != 200:
             raise RuntimeError(f"Spreadex robots.txt unavailable: HTTP {response.status_code}")
         parser = RobotFileParser()
         parser.parse(response.text.splitlines())
-        if not parser.can_fetch("GoBetCollector", PAGE_URL) or not parser.can_fetch("GoBetCollector", f"{MODEL_URL}?modelRef={PANEL_REF}"):
+        if not parser.can_fetch("GoBetCollector", self.page_url) or not parser.can_fetch("GoBetCollector", f"{self.base_url}/sports/model/api/SubscribeModel?modelRef={self.panel_ref}"):
             raise RuntimeError("Spreadex robots.txt disallows sports model collection")
         self._robots_checked = True
 
     async def _get_model(self, client: httpx.AsyncClient, reference: str, raw_endpoint: str) -> dict:
         try:
-            response = await client.get(MODEL_URL, params={"modelRef": reference})
+            response = await client.get(f"{self.base_url}/sports/model/api/SubscribeModel", params={"modelRef": reference})
             response.raise_for_status()
         except httpx.HTTPStatusError as error:
             raise RuntimeError(f"Spreadex returned HTTP {error.response.status_code}") from None
@@ -162,8 +171,8 @@ class SpreadexSource:
             ) as client:
                 await self._check_robots(client)
                 panel, items = await asyncio.gather(
-                    self._get_model(client, PANEL_REF, "panel:premier-league"),
-                    self._get_model(client, ITEMS_REF, "panel-items:match-result"),
+                    self._get_model(client, self.panel_ref, "panel:premier-league"),
+                    self._get_model(client, self.items_ref, "panel-items:match-result"),
                 )
             league = str(panel.get("name") or "Premier League")
             selections_by_menu: dict[str, list[dict]] = {}
@@ -174,7 +183,10 @@ class SpreadexSource:
             for item in panel.get("panelItems", [])[: self.max_events]:
                 board = Board(self.name, self.bookmaker, str(item.get("pricingPageId")))
                 seen_boards.add(board)
-                quotes = parse_spreadex_event(item, selections_by_menu.get(str(item.get("menuId")), []), league, received_at)
+                quotes = parse_spreadex_event(
+                    item, selections_by_menu.get(str(item.get("menuId")), []), league, received_at,
+                    source_name=self.name, bookmaker=self.bookmaker, base_url=self.base_url,
+                )
                 yield QuoteBatch(tuple(quotes), replace_boards=True, clear_boards=() if quotes else (board,))
             for board in self._active_boards - seen_boards:
                 yield QuoteBatch((), replace_boards=True, clear_boards=(board,))
@@ -188,3 +200,11 @@ class SpreadexSource:
             async for batch in self.fetch_batches():
                 yield batch
             await asyncio.sleep(self.poll_interval)
+
+
+
+class SportingIndexSource(SpreadexSource):
+    name = "sporting-index"
+    bookmaker = "Sporting Index"
+    host = "www.sportingindex.com"
+    base_url = "https://www.sportingindex.com"
