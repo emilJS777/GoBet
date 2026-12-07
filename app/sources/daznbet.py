@@ -42,6 +42,12 @@ def daznbet_games(payload: dict) -> list[tuple[dict, dict, dict]]:
     return result
 
 
+# Some storefront locales label winner outcomes generically instead of with the
+# team name (vbet.am/rus returns "W1"/"W2"); those stay trustworthy because the
+# typed P1/X/P2 codes above already pin the mapping.
+GENERIC_WINNER_NAMES = {"w1", "p1", "w2", "p2", ""}
+
+
 def parse_daznbet_game(
     region: dict, competition: dict, game: dict, received_at: datetime,
     source_name: str = "daznbet", bookmaker: str = "DAZN Bet",
@@ -82,9 +88,11 @@ def parse_daznbet_game(
         price = _price(outcome.get("price"))
         if code is None or code in prices or price is None:
             return []
-        if code == "home" and str(outcome.get("name", "")).strip().casefold() != home.casefold():
+        outcome_name = str(outcome.get("name", "")).strip().casefold()
+        guarded = outcome_name and outcome_name not in GENERIC_WINNER_NAMES
+        if code == "home" and guarded and outcome_name != home.casefold():
             return []
-        if code == "away" and str(outcome.get("name", "")).strip().casefold() != away.casefold():
+        if code == "away" and guarded and outcome_name != away.casefold():
             return []
         prices[code] = price
     if set(prices) != {"home", "draw", "away"}:

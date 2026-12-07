@@ -172,6 +172,20 @@ def test_daznbet_rejects_team_mismatch():
     assert parse_daznbet_game({}, {"id": 538, "name": "Premier League"}, game, NOW) == []
 
 
+def test_daznbet_accepts_generic_winner_names_from_rus_locale():
+    # vbet.am/rus labels P1/P2 as "W1"/"W2" instead of team names; the typed
+    # P1/X/P2 codes still pin the mapping, so these boards must survive.
+    payload = make_dazn_response()
+    region = payload["data"]["data"]["region"]["2570001"]
+    competition = region["competition"]["538"]
+    game = competition["game"]["31605766"]
+    events = game["market"]["2569721112"]["event"]
+    events["1"]["name"] = "W1"
+    events["3"]["name"] = "W2"
+    quotes = parse_daznbet_game(region, competition, game, NOW)
+    assert {q.outcome: q.odds for q in quotes} == {"home": Decimal("1.54"), "draw": Decimal("3.73"), "away": Decimal("4.5")}
+
+
 def test_daznbet_websocket_fetch_is_one_shot_and_raw():
     payload = make_dazn_response()
     game = payload["data"]["data"]["region"]["2570001"]["competition"]["538"]["game"]["31605766"]
