@@ -48,10 +48,21 @@ def daznbet_games(payload: dict) -> list[tuple[dict, dict, dict]]:
 GENERIC_WINNER_NAMES = {"w1", "p1", "w2", "p2", ""}
 
 
+def competition_slug(alias: str) -> str:
+    """CamelCase provider aliases become dashed URL slugs.
+
+    UEFAChampionsLeague -> uefa-champions-league, matching the links the
+    storefront itself renders on its homepage.
+    """
+    dashed = re.sub(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])", "-", alias.strip())
+    return re.sub(r"[^A-Za-z0-9]+", "-", dashed).strip("-").lower()
+
+
 def parse_daznbet_game(
     region: dict, competition: dict, game: dict, received_at: datetime,
     source_name: str = "daznbet", bookmaker: str = "DAZN Bet",
     base_url: str = BASE_URL, prematch_path: str = "/sports/match",
+    live_path: str = "", event_view: bool = False,
 ) -> list[Quote]:
     try:
         if game.get("sport_alias") != "Soccer" or game.get("is_blocked") != 0:
@@ -97,7 +108,16 @@ def parse_daznbet_game(
         prices[code] = price
     if set(prices) != {"home", "draw", "away"}:
         return []
-    event_url = f"{base_url}{prematch_path}/Soccer/{region_alias}/{competition_id}/{event_id}"
+    if event_view:
+        # Armenian-style deep link: {pre|live}/event-view/{sport}/{region}/{id-slug}/{id}
+        competition_segment = competition_id
+        slug = competition_slug(str(competition.get("alias") or ""))
+        if slug:
+            competition_segment = f"{competition_id}-{slug}"
+        path = prematch_path if is_live == 0 else (live_path or prematch_path)
+        event_url = f"{base_url}{path}/Soccer/{region_alias}/{competition_segment}/{event_id}"
+    else:
+        event_url = f"{base_url}{prematch_path}/Soccer/{region_alias}/{competition_id}/{event_id}"
     return [Quote(
         source=source_name, bookmaker=bookmaker, source_event_id=event_id,
         sport="soccer", league=league, home_team=home, away_team=away,
@@ -117,10 +137,12 @@ class DAZNBetSource:
     robots_url = ROBOTS_URL
     site_id = "18766873"
     prematch_path = "/sports/match"
+    live_path = ""
+    event_view = False
     winner_market_types = ["P1P2", "W1W2", "P1XP2", "W1XW2", "MatchWinner", "MatchResult", "MatchWinner3Way", "MoneyLine"]
     requested_fields = {
         "region": ["id", "name", "alias", "order"],
-        "competition": ["id", "name", "order"],
+        "competition": ["id", "name", "order", "alias"],
         "game": ["sport_alias", "market", "id", "region_alias", "team1_name", "team2_name", "markets_count", "info", "start_ts", "is_live", "type", "team1_id", "team2_id", "is_stat_available", "favorite_order", "is_blocked", "#region:name", "#sport:type", "express_min_len"],
         "market": ["event", "name", "type", "marketType", "express_id", "id", "main_order", "col_count", "available_for_betbuilder"],
         "event": ["price", "type", "id", "name", "base", "order", "type_1", "type_id"],
@@ -251,6 +273,8 @@ class DAZNBetSource:
                     region, competition, game, received_at,
                     source_name=self.name, bookmaker=self.bookmaker,
                     base_url=self.base_url, prematch_path=self.prematch_path,
+                    live_path=getattr(self, "live_path", ""),
+                    event_view=getattr(self, "event_view", False),
                 )
                 yield QuoteBatch(tuple(quotes), replace_boards=True, clear_boards=() if quotes else (board,))
             for board in self._active_boards - seen_boards:
@@ -286,7 +310,9 @@ class VbetSource(DAZNBetSource):
     page_url = "https://www.vbet.am/"
     robots_url = "https://www.vbet.am/robots.txt"
     site_id = "277"
-    prematch_path = "/hy/sports/match"
+    prematch_path = "/hy/sports/pre-match/event-view"
+    live_path = "/hy/sports/live/event-view"
+    event_view = True
     session_language = "rus"
 
     async def _check_robots(self, client: httpx.AsyncClient) -> None:

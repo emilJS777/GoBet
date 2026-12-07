@@ -7,6 +7,7 @@ import httpx
 
 from app.config import Settings
 from app.sources.daznbet import DAZNBetSource, parse_daznbet_game
+from app.sources.daznbet import competition_slug
 from app.sources.pmu import PMUSource, layout_event_ids, parse_pmu_event
 from app.sources.daznbet import VbetSource
 from app.sources.genybet import GenybetSource, parse_genybet_page
@@ -318,7 +319,7 @@ def test_daznbet_live_board_gets_quota_before_prematch():
     asyncio.run(run())
 
 
-def test_vbet_points_at_armenian_storefront():
+def test_vbet_points_at_armenian_event_view_urls():
     payload = make_dazn_response()
     region = payload["data"]["data"]["region"]["2570001"]
     competition = region["competition"]["538"]
@@ -326,14 +327,56 @@ def test_vbet_points_at_armenian_storefront():
     quotes = parse_daznbet_game(
         region, competition, game, NOW, source_name="vbet", bookmaker="Vbet",
         base_url=VbetSource.base_url, prematch_path=VbetSource.prematch_path,
+        live_path=VbetSource.live_path, event_view=VbetSource.event_view,
     )
     assert len(quotes) == 3 and all(q.source == "vbet" for q in quotes)
-    assert all(q.url == "https://www.vbet.am/hy/sports/match/Soccer/England/538/31605766" for q in quotes)
+    assert all(q.url == "https://www.vbet.am/hy/sports/pre-match/event-view/Soccer/England/538/31605766" for q in quotes)
     source = VbetSource(Settings(vbet_max_events=3, daznbet_max_events=20))
     assert source.max_events == 3
     assert source.bookmaker == "Vbet"
     assert source.session_language == "rus"
     assert source.host == "swarm-2.vbet.fr"
+
+
+def test_vbet_event_view_slug_matches_storefront_links():
+    # Reproduce the exact deep link vbet.am renders on its own homepage.
+    region = {"id": 1, "alias": "Europe", "name": "Европа"}
+    competition = {"id": 566, "name": "Лига Чемпионов УЕФА", "alias": "UEFAChampionsLeague"}
+    game = {
+        "id": 31673342, "sport_alias": "Soccer", "is_live": 0, "is_blocked": 0,
+        "team1_name": "Вильярреал", "team2_name": "ФК Сабах",
+        "start_ts": int(datetime(2026, 12, 8, 17, 45, tzinfo=UTC).timestamp()),
+        "region_alias": "Europe",
+        "market": {"m1": {"type": "P1XP2", "event": {
+            "1": {"type": "P1", "name": "W1", "price": 1.1},
+            "2": {"type": "X", "name": "Ничья", "price": 7.0},
+            "3": {"type": "P2", "name": "W2", "price": 11.0},
+        }}},
+    }
+    quotes = parse_daznbet_game(
+        region, competition, game, NOW, source_name="vbet", bookmaker="Vbet",
+        base_url=VbetSource.base_url, prematch_path=VbetSource.prematch_path,
+        live_path=VbetSource.live_path, event_view=VbetSource.event_view,
+    )
+    assert len(quotes) == 3
+    assert all(q.url == "https://www.vbet.am/hy/sports/pre-match/event-view/Soccer/Europe/566-uefa-champions-league/31673342" for q in quotes)
+
+    game["is_live"] = 1
+    game["start_ts"] = int((NOW - timedelta(minutes=20)).timestamp())
+    live_quotes = parse_daznbet_game(
+        region, competition, game, NOW, source_name="vbet", bookmaker="Vbet",
+        base_url=VbetSource.base_url, prematch_path=VbetSource.prematch_path,
+        live_path=VbetSource.live_path, event_view=VbetSource.event_view,
+    )
+    assert all(q.url == "https://www.vbet.am/hy/sports/live/event-view/Soccer/Europe/566-uefa-champions-league/31673342" for q in live_quotes)
+
+
+def test_competition_slug_derivation():
+    assert competition_slug("UEFAChampionsLeague") == "uefa-champions-league"
+    assert competition_slug("UEFAEuropaLeague") == "uefa-europa-league"
+    assert competition_slug("Hype FC") == "hype-fc"
+    assert competition_slug("") == ""
+    assert competition_slug("   ") == ""
 
 
 def test_vbet_robots_survives_geoblock_and_honours_real_policy():
