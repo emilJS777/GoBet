@@ -99,6 +99,15 @@ def test_express_insufficient_reports_partial_legs_and_alternatives():
     assert result["selected_count"] == 3
     assert result["short_by"] == 2
     assert len(result["legs"]) == 3
+    # Partial picks still answer the totals question.
+    summary = result["summary"]
+    assert summary is not None
+    assert summary["complete"] is False
+    assert summary["legs"] == 3 and summary["requested_legs"] == 5
+    expected_total = Decimal("1")
+    for _, (h, _d, _a) in list(NORMAL_GAMES.items())[:3]:
+        expected_total *= Decimal(h)
+    assert summary["total_odds"] == round(float(expected_total.quantize(Decimal("0.01"))), 2)
 
 
 def test_express_alternatives_hold_duplicate_event_outcomes():

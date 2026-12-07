@@ -359,8 +359,12 @@ function expressParams() {
 
 function renderExpressSummary(summary) {
   const section = byId("expressSummary");
+  const complete = summary.complete !== false;
+  const legsNote = complete
+    ? `${summary.legs} ног · произведение коэффициентов`
+    : `${summary.legs} из ${summary.requested_legs || "?"} запрошенных ног · экспресс неполный`;
   const cards = [
-    { title: "Итоговый коэффициент", value: summary.total_odds.toFixed(2), note: `${summary.legs} ног · произведение коэффициентов` },
+    { title: "Итоговый коэффициент", value: summary.total_odds.toFixed(2), note: legsNote },
     { title: "Вероятность экспресса", value: `${summary.win_probability_percent.toFixed(2)}%`, note: "без маржи букмекера" },
     { title: "Ожидаемая доходность", value: `${summary.expected_value_percent.toFixed(2)}%`, note: "EV на 1 единицу ставки", negative: summary.expected_value_percent < 0 },
     { title: "Выплата со ставки 100", value: summary.payout_per_100.toFixed(2), note: `сырая версия: ${summary.implied_probability_percent.toFixed(2)}%` },
@@ -410,12 +414,16 @@ function renderExpressResult(payload) {
   }
 
   emptyState.hidden = true;
-  if (payload.status === "ok") {
+  // Partial picks get the same totals cards, marked as incomplete.
+  if (payload.summary && payload.legs?.length) {
     renderExpressSummary(payload.summary);
-    byId("expressLoadingLabel").textContent = `подобрано ${payload.selected_count} из ${payload.requested_count}`;
   } else {
     byId("expressSummary").hidden = true;
-    byId("expressLoadingLabel").textContent = `Найдено только ${payload.selected_count} из ${payload.requested_count} матчей`;
+  }
+  if (payload.status === "ok") {
+    byId("expressLoadingLabel").textContent = `подобрано ${payload.selected_count} из ${payload.requested_count}`;
+  } else {
+    byId("expressLoadingLabel").textContent = `Найдено ${payload.selected_count} из ${payload.requested_count} матчей · итоги по найденным`;
   }
   legsWrap.hidden = false;
   byId("expressLegsBody").innerHTML = payload.legs.map(expressLegRow).join("");

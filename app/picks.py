@@ -209,22 +209,27 @@ def pick_express(
         implied_probability *= D(1) / quote.odds
         legs.append(_serialize_leg(item))
 
-    if len(selected) < count:
-        # Honest partial result: show what exists instead of an empty screen.
-        return {
-            **base, "status": "insufficient", "summary": None, "legs": legs,
-            "short_by": count - len(selected),
-            "available_alternatives": [_serialize_alternative(item) for item in alternatives[:20]],
-        }
-
+    # Totals are computed for whatever was found, so a partial pick still
+    # answers "what does this express pay and how likely is it".
     summary = {
         "legs": len(legs),
+        "requested_legs": count,
+        "complete": True,
         "total_odds": _odds2(total_odds),
         "win_probability_percent": _percent(fair_probability),
         "implied_probability_percent": _percent(implied_probability),
         "expected_value_percent": _percent(fair_probability * total_odds - D(1)),
         "payout_per_100": _odds2(total_odds * 100),
     }
+    if len(selected) < count:
+        # Honest partial result: show the numbers plus what is missing.
+        summary["complete"] = False
+        return {
+            **base, "status": "insufficient", "summary": summary, "legs": legs,
+            "short_by": count - len(selected),
+            "available_alternatives": [_serialize_alternative(item) for item in alternatives[:20]],
+        }
+
     return {
         **base, "status": "ok", "summary": summary, "legs": legs,
         "available_alternatives": [_serialize_alternative(item) for item in alternatives[:20]],
