@@ -120,12 +120,12 @@ def test_incomplete_board_is_never_a_leg():
 
 
 def test_high_margin_board_is_filtered_as_unnatural():
-    protected = full_1x2("px", "1.05", "5.00", "12.00")  # overround ~1.235
+    protected = full_1x2("px", "1.02", "4.00", "9.00")  # overround ~1.34 > default cap
     result = pick_express(five_normal_games() + protected, count=5, now=NOW)
     assert result["status"] == "ok"  # protected board simply never enters
     relaxed = pick_express(protected, count=2, now=NOW, max_overround=DEFAULT_MAX_OVERROUND)
     assert relaxed["status"] == "no_candidates"
-    accepted = pick_express(protected, count=2, now=NOW, max_overround=Decimal("1.30"))
+    accepted = pick_express(protected, count=2, now=NOW, max_overround=Decimal("1.40"))
     assert accepted["status"] == "insufficient" and accepted["selected_count"] == 1
 
 

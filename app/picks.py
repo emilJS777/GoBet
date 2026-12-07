@@ -37,7 +37,9 @@ DEFAULT_PICK_MARKETS: tuple[str, ...] = (
 )
 
 # Boards above this Σ(1/odds) look protective/arbitrary rather than normal.
-DEFAULT_MAX_OVERROUND = D("1.15")
+# Vbet-type books price mainstream 1X2 around 1.19-1.20, so the default leaves
+# headroom above the bookmaker's normal level but still drops odd/exotic lines.
+DEFAULT_MAX_OVERROUND = D("1.30")
 
 _OUTCOME_LABELS = {
     "home": "П1", "draw": "X · Ничья", "away": "П2",
