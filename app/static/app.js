@@ -252,6 +252,8 @@ async function loadLiveOpportunities() {
     renderFilters();
     renderOpportunities();
     renderLiveQuotes();
+    refreshExpressSports();
+    refreshExpressMarkets();
   } catch { /* periodic full reload will surface a persistent error */ }
 }
 function scheduleLiveReload() {
