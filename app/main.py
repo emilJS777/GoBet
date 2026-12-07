@@ -342,6 +342,9 @@ def create_app(settings: Settings | None = None, catalog=None) -> FastAPI:
             response.headers["Content-Security-Policy"] = "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; connect-src 'self' ws: wss:; frame-ancestors 'none'"
         if request.url.path.startswith("/api/"):
             response.headers["Cache-Control"] = "no-store"
+        elif request.url.path == "/" or request.url.path.startswith("/static/"):
+            # UI shell must revalidate after every deploy; ETag turns this into cheap 304s.
+            response.headers["Cache-Control"] = "no-cache"
         return response
 
     @application.get("/", include_in_schema=False)

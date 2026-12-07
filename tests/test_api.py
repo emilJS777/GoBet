@@ -60,6 +60,11 @@ def test_root_and_refresh_errors(tmp_path):
         assert root.status_code == 200
         assert "GoBet" in root.text
         assert root.headers["x-content-type-options"] == "nosniff"
+        # The UI shell must revalidate so deploys reach browsers without Ctrl+F5.
+        assert root.headers["cache-control"] == "no-cache"
+        asset = client.get("/static/app.js")
+        assert asset.status_code == 200
+        assert asset.headers["cache-control"] == "no-cache"
         assert client.post("/api/v1/refresh/not-found").status_code == 404
         refreshed = client.post("/api/v1/refresh/demo")
         assert refreshed.status_code == 200
