@@ -225,6 +225,7 @@ async function loadAll() {
     byId("bookmakerCount").textContent = String(bookmakers.count);
     byId("loadingLabel").textContent = `${opportunities.count} результатов · ${state.streamConnected ? "live" : "poll"}`;
     renderFilters(); renderOpportunities(); renderSources(sources); renderLiveQuotes();
+    refreshExpressSports(); refreshExpressMarkets();
   } catch (error) {
     if (version !== state.requestVersion) return;
     byId("loadingLabel").textContent = "Ошибка";
@@ -340,6 +341,13 @@ async function loadExpressBookmakers() {
 function refreshExpressSports() {
   const sports = [...new Set(state.events.map((event) => event.sport))].sort();
   if (sports.length) renderSelect("expressSport", sports, "Все виды спорта", sportLabel);
+}
+
+function refreshExpressMarkets() {
+  // Every market present in the live data becomes selectable; labels reuse
+  // the radar's market dictionary. Unknown codes still round-trip to the API.
+  const markets = [...new Set(state.events.flatMap((event) => event.markets))].sort();
+  if (markets.length) renderSelect("expressMarket", markets, "Основные рынки", (value) => marketLabels[value] || value.replaceAll("_", " "));
 }
 
 function expressParams() {
@@ -463,6 +471,7 @@ async function runExpress() {
 function initExpressView() {
   loadExpressBookmakers();
   refreshExpressSports();
+  refreshExpressMarkets();
   if (!expressState.listenersWired) {
     byId("expressRunButton").addEventListener("click", runExpress);
     expressState.listenersWired = true;
