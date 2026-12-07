@@ -34,4 +34,32 @@ def test_softlabs_market_swap_migration_deletes_only_affected_rows_once(tmp_path
     reopened = QuoteRepository(path)
     assert any(item.source == "vave" and item.market == "double_chance" and item.outcome == "home_draw" for item in reopened.all_quotes())
     with sqlite3.connect(path) as connection:
-        assert connection.execute("PRAGMA user_version").fetchone()[0] == 2
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == 3
+
+
+def test_vbet_legacy_url_migration_drops_only_stale_links(tmp_path):
+    from app.repository import QuoteRepository as Repo
+
+    path = str(tmp_path / "vbet_migration.db")
+    repository = Repo(path)
+    legacy_fr = quote("Vbet", "home", "1.5", market="moneyline_3way", source="vbet")
+    object.__setattr__(legacy_fr, "url", "https://www.vbet.fr/paris-sportifs/match/Soccer/England/538/111")
+    legacy_am = quote("Vbet", "draw", "3.5", market="moneyline_3way", source="vbet")
+    object.__setattr__(legacy_am, "url", "https://www.vbet.am/hy/sports/match/Soccer/Europe/566/222")
+    current = quote("Vbet", "away", "4.5", market="moneyline_3way", source="vbet")
+    object.__setattr__(current, "url", "https://www.vbet.am/hy/sports/pre-match/event-view/Soccer/Europe/566-uefa-champions-league/333")
+    dazn_kept = quote("DAZN Bet", "home", "1.6", market="moneyline_3way", source="daznbet")
+    object.__setattr__(dazn_kept, "url", "https://www.daznbet.fr/sports/match/Soccer/England/538/444")
+    repository.replace_source_quotes("vbet", [legacy_fr, legacy_am, current])
+    repository.replace_source_quotes("daznbet", [dazn_kept])
+    with sqlite3.connect(path) as connection:
+        connection.execute("PRAGMA user_version = 2")
+
+    migrated = QuoteRepository(path)
+    remaining = {(item.source, item.url) for item in migrated.all_quotes()}
+    assert remaining == {
+        ("vbet", "https://www.vbet.am/hy/sports/pre-match/event-view/Soccer/Europe/566-uefa-champions-league/333"),
+        ("daznbet", "https://www.daznbet.fr/sports/match/Soccer/England/538/444"),
+    }
+    with sqlite3.connect(path) as connection:
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == 3

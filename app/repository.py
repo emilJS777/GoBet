@@ -93,6 +93,23 @@ class QuoteRepository:
                 )
                 connection.execute("PRAGMA user_version = 2")
 
+            if version < 3:
+                # The Vbet collector migrated from the French storefront to
+                # vbet.am event-view deep links. Rows still carrying legacy
+                # /sports/match or paris-sportifs URLs point at pages that no
+                # longer resolve, so they are dropped and refetched in the new
+                # shape on the next poll.
+                connection.execute(
+                    """
+                    DELETE FROM quotes
+                    WHERE source = 'vbet' AND (
+                        url LIKE '%/paris-sportifs/match/%'
+                        OR url LIKE '%vbet.am/hy/sports/match/%'
+                    )
+                    """
+                )
+                connection.execute("PRAGMA user_version = 3")
+
     @staticmethod
     def _values(quote: Quote) -> tuple[str, ...]:
         return (
