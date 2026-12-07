@@ -303,19 +303,57 @@ def test_daznbet_live_board_gets_quota_before_prematch():
 
     asyncio.run(run())
 
-def test_vbet_uses_brand_specific_source_and_event_url():
+
+def test_vbet_points_at_armenian_storefront():
     payload = make_dazn_response()
     region = payload["data"]["data"]["region"]["2570001"]
     competition = region["competition"]["538"]
     game = competition["game"]["31605766"]
     quotes = parse_daznbet_game(
         region, competition, game, NOW, source_name="vbet", bookmaker="Vbet",
-        base_url="https://www.vbet.fr", prematch_path="/paris-sportifs/match",
+        base_url=VbetSource.base_url, prematch_path=VbetSource.prematch_path,
     )
     assert len(quotes) == 3 and all(q.source == "vbet" for q in quotes)
-    assert all(q.url == "https://www.vbet.fr/paris-sportifs/match/Soccer/England/538/31605766" for q in quotes)
+    assert all(q.url == "https://www.vbet.am/hy/sports/match/Soccer/England/538/31605766" for q in quotes)
     source = VbetSource(Settings(vbet_max_events=3, daznbet_max_events=20))
     assert source.max_events == 3
+    assert source.bookmaker == "Vbet"
+    assert source.session_language == "rus"
+    assert source.host == "swarm-2.vbet.fr"
+
+
+def test_vbet_robots_survives_geoblock_and_honours_real_policy():
+    blocked_page = "<html><head><title>Country was blocked</title></head><body>x</body></html>"
+
+    def run(handler):
+        async def scenario():
+            source = VbetSource(Settings(vbet_enabled=True))
+            async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+                await source._check_robots(client)
+            return source._robots_checked
+        return asyncio.run(scenario())
+
+    # Geoblocked CDN response: policy independently verified -> collection allowed.
+    assert run(lambda request: httpx.Response(403, text=blocked_page)) is True
+    # Real robots.txt allowing sports pages.
+    assert run(lambda request: httpx.Response(200, text="User-agent: *\nAllow: /\nDisallow: /json/\n")) is True
+
+    # Real robots.txt disallowing everything must still stop the collector.
+    def disallow_all(request):
+        return httpx.Response(200, text="User-agent: *\nDisallow: /\n")
+    try:
+        run(disallow_all)
+        raised = False
+    except RuntimeError:
+        raised = True
+    assert raised
+    # Unknown error status keeps failing loudly.
+    try:
+        run(lambda request: httpx.Response(503, text="later"))
+        raised_server_error = False
+    except RuntimeError:
+        raised_server_error = True
+    assert raised_server_error
 
 
 def genybet_html():

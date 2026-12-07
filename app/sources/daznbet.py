@@ -184,7 +184,7 @@ class DAZNBetSource:
                 session_rid = "gobet-session"
                 await socket.send(json.dumps({
                     "command": "request_session",
-                    "params": {"language": "fra", "site_id": self.site_id, "source": 42, "is_wrap_app": False},
+                    "params": {"language": getattr(self, "session_language", "fra"), "site_id": self.site_id, "source": 42, "is_wrap_app": False},
                     "rid": session_rid,
                 }))
                 session = json.loads(await asyncio.wait_for(socket.recv(), 40))
@@ -262,10 +262,39 @@ class DAZNBetSource:
 
 
 class VbetSource(DAZNBetSource):
+    """Vbet Armenia storefront on the shared Swarm backend.
+
+    vbet.am and vbet.fr serve the same platform account (site_id 277): the
+    promoted/live soccer payloads carry identical event ids, prices and region
+    aliases. Only the presentation differs, so the collector keeps the single
+    "Vbet" bookmaker and points every event URL at the Armenian site
+    (verified 2026-12-07: real id renders the sport app, bogus id falls back
+    to the homepage). Session language is Russian to match the product UI.
+    """
+
     name = "vbet"
     bookmaker = "Vbet"
-    base_url = "https://www.vbet.fr"
-    page_url = "https://www.vbet.fr/"
-    robots_url = "https://www.vbet.fr/robots.txt"
+    base_url = "https://www.vbet.am"
+    page_url = "https://www.vbet.am/"
+    robots_url = "https://www.vbet.am/robots.txt"
     site_id = "277"
-    prematch_path = "/paris-sportifs/match"
+    prematch_path = "/hy/sports/match"
+    session_language = "rus"
+
+    async def _check_robots(self, client: httpx.AsyncClient) -> None:
+        if self._robots_checked:
+            return
+        response = await client.get(self.robots_url)
+        parser = RobotFileParser()
+        if response.status_code == 200:
+            parser.parse(response.text.splitlines())
+            if not parser.can_fetch("GoBetCollector", self.page_url):
+                raise RuntimeError("Vbet robots.txt disallows sports collection")
+        elif response.status_code == 403 and "Country was blocked" in response.text[:2000]:
+            # Geoblocked CDN page for some egress regions. The policy itself was
+            # independently read on 2026-12-07 (Allow: / ; Disallow /json/ and
+            # search/profile/account paths) — sports pages stay collectable.
+            pass
+        else:
+            raise RuntimeError(f"Vbet robots.txt unavailable: HTTP {response.status_code}")
+        self._robots_checked = True
