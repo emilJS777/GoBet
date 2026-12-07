@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 import re
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from urllib.robotparser import RobotFileParser
 
@@ -48,7 +48,13 @@ def parse_daznbet_game(
     base_url: str = BASE_URL, prematch_path: str = "/sports/match",
 ) -> list[Quote]:
     try:
-        if game.get("sport_alias") != "Soccer" or game.get("is_live") != 0 or game.get("is_blocked") != 0:
+        if game.get("sport_alias") != "Soccer" or game.get("is_blocked") != 0:
+            return []
+        try:
+            is_live = int(game.get("is_live", 0))
+        except (TypeError, ValueError):
+            return []
+        if is_live not in (0, 1):
             return []
         event_id = str(game["id"])
         home = str(game["team1_name"]).strip()
@@ -59,7 +65,12 @@ def parse_daznbet_game(
         region_alias = str(game.get("region_alias") or region.get("alias") or "")
     except (KeyError, TypeError, ValueError, OverflowError):
         return []
-    if not home or not away or not league or starts_at <= received_at or not re.fullmatch(r"[A-Za-z0-9_-]+", region_alias):
+    if not home or not away or not league or not re.fullmatch(r"[A-Za-z0-9_-]+", region_alias):
+        return []
+    if is_live == 0 and starts_at <= received_at:
+        return []
+    if is_live == 1 and starts_at < received_at - timedelta(hours=6):
+        # Stale live board: the match is long over but the feed still lists it.
         return []
     matching = [market for market in game.get("market", {}).values() if market.get("type") == "P1XP2"]
     if len(matching) != 1:
@@ -98,6 +109,14 @@ class DAZNBetSource:
     robots_url = ROBOTS_URL
     site_id = "18766873"
     prematch_path = "/sports/match"
+    winner_market_types = ["P1P2", "W1W2", "P1XP2", "W1XW2", "MatchWinner", "MatchResult", "MatchWinner3Way", "MoneyLine"]
+    requested_fields = {
+        "region": ["id", "name", "alias", "order"],
+        "competition": ["id", "name", "order"],
+        "game": ["sport_alias", "market", "id", "region_alias", "team1_name", "team2_name", "markets_count", "info", "start_ts", "is_live", "type", "team1_id", "team2_id", "is_stat_available", "favorite_order", "is_blocked", "#region:name", "#sport:type", "express_min_len"],
+        "market": ["event", "name", "type", "marketType", "express_id", "id", "main_order", "col_count", "available_for_betbuilder"],
+        "event": ["price", "type", "id", "name", "base", "order", "type_1", "type_id"],
+    }
 
     def __init__(self, settings: Settings, transport: httpx.AsyncBaseTransport | None = None, raw_repository=None, connection_factory=None):
         prefix = getattr(self, "settings_prefix", self.name.replace("-", "_"))
@@ -123,7 +142,39 @@ class DAZNBetSource:
             raise RuntimeError("DAZN Bet robots.txt disallows sports collection")
         self._robots_checked = True
 
-    async def _get_payload(self) -> dict:
+    def _board_where(self, *, promoted: bool) -> dict:
+        game_filter: dict = {"type": {"@in": [0, 1, 2]}}
+        if promoted:
+            game_filter["promoted"] = True
+        else:
+            game_filter["is_live"] = 1
+        return {
+            "game": game_filter,
+            "market": {"type": {"@in": self.winner_market_types}},
+            "sport": {"alias": "Soccer"},
+        }
+
+    async def _swarm_query(self, socket, rid: str, where: dict) -> dict:
+        await socket.send(json.dumps({
+            "command": "get",
+            "params": {"source": "betting", "what": self.requested_fields, "where": where, "subscribe": False},
+            "rid": rid,
+        }))
+        for _ in range(8):
+            raw = await asyncio.wait_for(socket.recv(), 45)
+            if len(raw) > 5_000_000:
+                raise RuntimeError(f"{self.bookmaker} payload exceeds 5 MB")
+            payload = json.loads(raw)
+            if payload.get("rid") == rid:
+                if payload.get("code") != 0:
+                    raise RuntimeError(f"{self.bookmaker} returned a Swarm query error")
+                daznbet_games(payload)  # Validate the expected outer shape before replacing boards.
+                if not isinstance(payload.get("data", {}).get("data", {}).get("region"), dict):
+                    raise TypeError
+                return payload
+        raise RuntimeError(f"{self.bookmaker} did not return the requested soccer payload")
+
+    async def _get_payloads(self) -> list[tuple[str, dict]]:
         connect = self.connection_factory or websockets.connect
         try:
             async with connect(
@@ -139,40 +190,17 @@ class DAZNBetSource:
                 session = json.loads(await asyncio.wait_for(socket.recv(), 40))
                 if session.get("rid") != session_rid or session.get("code") != 0 or not session.get("data", {}).get("sid"):
                     raise RuntimeError(f"{self.bookmaker} rejected the public Swarm session")
-                request_rid = "gobet-soccer-promoted"
-                await socket.send(json.dumps({
-                    "command": "get",
-                    "params": {
-                        "source": "betting",
-                        "what": {
-                            "region": ["id", "name", "alias", "order"],
-                            "competition": ["id", "name", "order"],
-                            "game": ["sport_alias", "market", "id", "region_alias", "team1_name", "team2_name", "markets_count", "info", "start_ts", "is_live", "type", "team1_id", "team2_id", "is_stat_available", "favorite_order", "is_blocked", "#region:name", "#sport:type", "express_min_len"],
-                            "market": ["event", "name", "type", "marketType", "express_id", "id", "main_order", "col_count", "available_for_betbuilder"],
-                            "event": ["price", "type", "id", "name", "base", "order", "type_1", "type_id"],
-                        },
-                        "where": {
-                            "game": {"type": {"@in": [0, 1, 2]}, "promoted": True},
-                            "market": {"type": {"@in": ["P1P2", "W1W2", "P1XP2", "W1XW2", "MatchWinner", "MatchResult", "MatchWinner3Way", "MoneyLine"]}},
-                            "sport": {"alias": "Soccer"},
-                        },
-                        "subscribe": False,
-                    },
-                    "rid": request_rid,
-                }))
-                for _ in range(8):
-                    raw = await asyncio.wait_for(socket.recv(), 45)
-                    if len(raw) > 5_000_000:
-                        raise RuntimeError("DAZN Bet payload exceeds 5 MB")
-                    payload = json.loads(raw)
-                    if payload.get("rid") == request_rid:
-                        if payload.get("code") != 0:
-                            raise RuntimeError(f"{self.bookmaker} returned a Swarm query error")
-                        daznbet_games(payload)  # Validate the expected outer shape before replacing boards.
-                        if not isinstance(payload.get("data", {}).get("data", {}).get("region"), dict):
-                            raise TypeError
-                        return payload
-                raise RuntimeError(f"{self.bookmaker} did not return the requested soccer payload")
+                promoted = await self._swarm_query(socket, "gobet-soccer-promoted", self._board_where(promoted=True))
+                try:
+                    live = await self._swarm_query(socket, "gobet-soccer-live", self._board_where(promoted=False))
+                except (RuntimeError, TimeoutError, ValueError, TypeError):
+                    # The live board is supplementary: a hiccup or timeout there
+                    # must not discard a healthy prematch snapshot.
+                    live = None
+                payloads = [("swarm:promoted-soccer", promoted)]
+                if live is not None:
+                    payloads.append(("swarm:live-soccer", live))
+                return payloads
         except RuntimeError:
             raise
         except (TimeoutError, ValueError, TypeError, websockets.WebSocketException) as error:
@@ -185,14 +213,27 @@ class DAZNBetSource:
                 headers={"User-Agent": "GoBetCollector/1.0", "Accept": "text/plain"},
             ) as client:
                 await self._check_robots(client)
-            payload = await self._get_payload()
+            payloads = await self._get_payloads()
             if self.raw_repository is not None:
-                self.raw_repository.save_raw_snapshot(self.name, "swarm:promoted-soccer", payload)
+                for endpoint, payload in payloads:
+                    self.raw_repository.save_raw_snapshot(self.name, endpoint, payload)
             received_at = datetime.now(UTC)
-            games = daznbet_games(payload)
-            games.sort(key=lambda item: int(item[2].get("start_ts") or 0))
+            # Live boards are rare and time-critical, so they claim quota first;
+            # promoted prematch boards fill the remaining slots.
+            ordered: list[tuple[dict, dict, dict]] = []
+            seen_event_ids: set[str] = set()
+            for endpoint, payload in reversed(payloads):
+                items = daznbet_games(payload)
+                items.sort(key=lambda item: int(item[2].get("start_ts") or 0))
+                for item in items:
+                    event_id = str(item[2].get("id") or "")
+                    if not event_id or event_id in seen_event_ids:
+                        continue
+                    seen_event_ids.add(event_id)
+                    ordered.append(item)
+            games = ordered[: self.max_events]
             seen_boards: set[Board] = set()
-            for region, competition, game in games[: self.max_events]:
+            for region, competition, game in games:
                 event_id = str(game.get("id") or "")
                 if not event_id:
                     continue

@@ -19,6 +19,7 @@ from .config import Settings
 from .markets import line_required, outcomes_for_market
 from .models import Opportunity, Quote, quote_key
 from .normalization import normalize_outcome
+from .picks import DEFAULT_MAX_OVERROUND, pick_express
 from .repository import QuoteRepository
 from .service import ScannerService
 from .sources.cloudbet import CloudbetSource
@@ -450,6 +451,35 @@ def create_app(settings: Settings | None = None, catalog=None) -> FastAPI:
     def events() -> dict:
         items = service.events()
         return {"items": items, "count": len(items)}
+
+    @application.get("/api/v1/express-picks")
+    def express_picks(
+        bookmaker: str = Query(default="Vbet", max_length=120),
+        status: str = Query(default="any", pattern=r"^(any|live|prematch)$"),
+        sport: str | None = Query(default=None, max_length=100),
+        market: str | None = Query(default=None, max_length=100),
+        count: int = Query(default=5, ge=2, le=10),
+        odds_min: Decimal = Query(default=Decimal("1.01"), gt=1, le=1000),
+        odds_max: Decimal = Query(default=Decimal("100"), gt=1, le=10000),
+        target_odds: Decimal | None = Query(default=None, gt=1, le=10000),
+        max_age_seconds: int = Query(default=900, ge=30, le=7200),
+        max_overround: Decimal = Query(default=DEFAULT_MAX_OVERROUND, ge=Decimal("1.01"), le=Decimal(2)),
+    ) -> dict:
+        if odds_min > odds_max:
+            raise HTTPException(status_code=422, detail="odds_min must be less than or equal to odds_max")
+        return pick_express(
+            service.index.all_quotes(),
+            bookmaker=bookmaker,
+            status=status,
+            sport=sport,
+            market=market,
+            count=count,
+            odds_min=odds_min,
+            odds_max=odds_max,
+            target_odds=target_odds,
+            max_age_seconds=max_age_seconds,
+            max_overround=max_overround,
+        )
 
     @application.get("/api/v1/bookmakers")
     def bookmakers() -> dict:

@@ -309,5 +309,158 @@ let catalogTimer;
 byId("catalogSearch").addEventListener("input", () => { clearTimeout(catalogTimer); catalogTimer = setTimeout(loadCatalog, 300); });
 byId("armeniaOnly").addEventListener("change", loadCatalog);
 
-loadAll(); loadCatalog(); connectStream();
+// ── Express picker view ──────────────────────────────────────────────────
+const expressState = { bookmakersLoaded: false, listenersWired: false, ranOnce: false };
+
+function currentView() { return location.hash === "#/express" ? "express" : "radar"; }
+
+function applyView() {
+  const view = currentView();
+  document.querySelectorAll(".view-radar").forEach((node) => node.classList.toggle("view-hidden", view !== "radar"));
+  byId("expressView").hidden = view !== "express";
+  byId("navRadar").classList.toggle("active", view === "radar");
+  byId("navExpress").classList.toggle("active", view === "express");
+  if (view === "express") initExpressView();
+}
+window.addEventListener("hashchange", applyView);
+
+async function loadExpressBookmakers() {
+  if (expressState.bookmakersLoaded) return;
+  try {
+    const payload = await fetchJson("/api/v1/bookmakers");
+    const names = payload.items.map((book) => book.name).sort();
+    if (!names.length) return;
+    const select = byId("expressBookmaker");
+    select.innerHTML = names.map((name) => `<option value="${escapeHtml(name)}">${escapeHtml(name)}</option>`).join("");
+    select.value = names.includes("Vbet") ? "Vbet" : names[0];
+    expressState.bookmakersLoaded = true;
+  } catch { /* keep the static Vbet option */ }
+}
+
+function refreshExpressSports() {
+  const sports = [...new Set(state.events.map((event) => event.sport))].sort();
+  if (sports.length) renderSelect("expressSport", sports, "Все виды спорта", sportLabel);
+}
+
+function expressParams() {
+  const params = new URLSearchParams({
+    bookmaker: byId("expressBookmaker").value || "Vbet",
+    status: byId("expressStatus").value,
+    count: byId("expressCount").value || "5",
+    odds_min: byId("expressOddsMin").value || "1.01",
+    odds_max: byId("expressOddsMax").value || "100",
+    max_age_seconds: byId("expressAge").value,
+  });
+  if (byId("expressSport").value) params.set("sport", byId("expressSport").value);
+  if (byId("expressMarket").value) params.set("market", byId("expressMarket").value);
+  if (byId("expressTarget").value) params.set("target_odds", byId("expressTarget").value);
+  return params;
+}
+
+function renderExpressSummary(summary) {
+  const section = byId("expressSummary");
+  const cards = [
+    { title: "Итоговый коэффициент", value: summary.total_odds.toFixed(2), note: `${summary.legs} ног · произведение коэффициентов` },
+    { title: "Вероятность экспресса", value: `${summary.win_probability_percent.toFixed(2)}%`, note: "без маржи букмекера" },
+    { title: "Ожидаемая доходность", value: `${summary.expected_value_percent.toFixed(2)}%`, note: "EV на 1 единицу ставки", negative: summary.expected_value_percent < 0 },
+    { title: "Выплата со ставки 100", value: summary.payout_per_100.toFixed(2), note: `сырая версия: ${summary.implied_probability_percent.toFixed(2)}%` },
+  ];
+  section.innerHTML = cards.map((card) => `<article><span>${escapeHtml(card.title)}</span><strong${card.negative ? ' class="negative"' : ""}>${escapeHtml(card.value)}</strong><small>${escapeHtml(card.note)}</small></article>`).join("");
+  section.hidden = false;
+}
+
+function expressLegRow(leg) {
+  const url = safeUrl(leg.url);
+  const matchTitle = escapeHtml(`${leg.home_team} — ${leg.away_team}`);
+  const marketName = marketLabels[leg.market] || leg.market.replaceAll("_", " ");
+  const startCell = leg.is_live
+    ? '<span class="tag live">LIVE</span>'
+    : `<time class="start-value" datetime="${escapeHtml(leg.starts_at)}">${escapeHtml(formatStart(leg.starts_at))}</time>`;
+  return `<tr>
+    <td>
+      <div class="event-name">${escapeHtml(leg.home_team)} <span class="micro">—</span> ${escapeHtml(leg.away_team)}</div>
+      <div class="league">${escapeHtml(sportLabel(leg.sport))} · ${escapeHtml(leg.league)}</div>
+      <div class="market-name">${escapeHtml(marketName)}</div>
+    </td>
+    <td><div class="market-name" title="${matchTitle}">${escapeHtml(leg.outcome_label)}</div><div class="micro">${escapeHtml(leg.bookmaker)}</div></td>
+    <td><span class="quote-odd">${odds(leg.odds)}</span></td>
+    <td><strong>${leg.fair_probability_percent.toFixed(1)}%</strong><div class="micro">маржа книги: ${(leg.overround_percent - 100).toFixed(2)}%</div></td>
+    <td>${startCell}<div class="freshness">котировка: ${formatAge(leg.age_seconds)}</div></td>
+    <td>${url ? `<a class="express-open" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer nofollow" title="Открыть матч на сайте ${escapeHtml(leg.bookmaker)}">Открыть ↗</a>` : '<span class="micro">нет ссылки</span>'}</td>
+  </tr>`;
+}
+
+function renderExpressResult(payload) {
+  const legsWrap = byId("expressLegsWrap");
+  const emptyState = byId("expressEmptyState");
+  const alternatives = byId("expressAlternatives");
+  const oldNotes = byId("expressNotes");
+  if (oldNotes) oldNotes.remove();
+  byId("expressAltCount").textContent = String(payload.available_alternatives?.length || 0);
+
+  if (payload.status === "no_candidates" || (!payload.legs?.length && payload.status !== "ok")) {
+    byId("expressSummary").hidden = true;
+    legsWrap.hidden = true;
+    alternatives.hidden = true;
+    emptyState.hidden = false;
+    byId("expressEmptyTitle").textContent = "Подходящих матчей не найдено";
+    byId("expressEmptyText").textContent = `Проверено событий: ${payload.events_scanned}. Расширьте диапазон коэффициентов, увеличьте свежесть котировок или выберите другой статус/букмекера.`;
+    byId("expressLoadingLabel").textContent = "";
+    return;
+  }
+
+  emptyState.hidden = true;
+  if (payload.status === "ok") {
+    renderExpressSummary(payload.summary);
+    byId("expressLoadingLabel").textContent = `подобрано ${payload.selected_count} из ${payload.requested_count}`;
+  } else {
+    byId("expressSummary").hidden = true;
+    byId("expressLoadingLabel").textContent = `Найдено только ${payload.selected_count} из ${payload.requested_count} матчей`;
+  }
+  legsWrap.hidden = false;
+  byId("expressLegsBody").innerHTML = payload.legs.map(expressLegRow).join("");
+
+  const notes = document.createElement("p");
+  notes.id = "expressNotes";
+  notes.className = "control-hint express-notes";
+  notes.innerHTML = (payload.notes || []).map((note) => escapeHtml(note)).join("<br>");
+  legsWrap.after(notes);
+
+  const alts = payload.available_alternatives || [];
+  alternatives.hidden = alts.length === 0;
+  byId("expressAltList").innerHTML = alts.map((alt) => {
+    const url = safeUrl(alt.url);
+    return `<div class="catalog-book"><strong>${escapeHtml(alt.home_team)} — ${escapeHtml(alt.away_team)}</strong><span class="quote-odd">${odds(alt.odds)}</span><span class="catalog-meta">${escapeHtml(alt.league)} · ${escapeHtml(alt.outcome_label)}${alt.is_live ? " · live" : ""}</span>${url ? `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer nofollow">открыть ↗</a>` : ""}</div>`;
+  }).join("");
+}
+
+async function runExpress() {
+  const button = byId("expressRunButton");
+  button.disabled = true;
+  byId("expressLoadingLabel").textContent = "Подбор…";
+  byId("expressError").hidden = true;
+  try {
+    const payload = await fetchJson(`/api/v1/express-picks?${expressParams()}`);
+    expressState.ranOnce = true;
+    renderExpressResult(payload);
+  } catch (error) {
+    byId("expressError").textContent = `Не удалось выполнить подбор: ${error.message}`;
+    byId("expressError").hidden = false;
+    byId("expressLoadingLabel").textContent = "Ошибка";
+  } finally {
+    button.disabled = false;
+  }
+}
+
+function initExpressView() {
+  loadExpressBookmakers();
+  refreshExpressSports();
+  if (!expressState.listenersWired) {
+    byId("expressRunButton").addEventListener("click", runExpress);
+    expressState.listenersWired = true;
+  }
+  if (!expressState.ranOnce && state.bookmakers.length) runExpress();
+}
+
+loadAll(); loadCatalog(); connectStream(); applyView();
 setInterval(loadAll, 60000);

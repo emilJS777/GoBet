@@ -1,6 +1,6 @@
 import asyncio
 import json
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 import httpx
@@ -181,6 +181,7 @@ def test_daznbet_websocket_fetch_is_one_shot_and_raw():
         def __init__(self): self.sent = []; self.responses = [
             json.dumps({"rid": "gobet-session", "code": 0, "data": {"sid": "test"}}),
             json.dumps(dict(payload, rid="gobet-soccer-promoted", code=0)),
+            json.dumps(dict(payload, rid="gobet-soccer-live", code=0)),
         ]
         async def __aenter__(self): return self
         async def __aexit__(self, *args): return None
@@ -200,7 +201,8 @@ def test_daznbet_websocket_fetch_is_one_shot_and_raw():
         batches = [batch async for batch in source.fetch_batches()]
         assert len(batches) == 1 and len(batches[0].quotes) == 3
         assert socket.sent[1]["params"]["subscribe"] is False
-        assert raw.endpoints == ["swarm:promoted-soccer"]
+        assert socket.sent[2]["params"]["where"]["game"]["is_live"] == 1
+        assert raw.endpoints == ["swarm:promoted-soccer", "swarm:live-soccer"]
 
     asyncio.run(run())
 
@@ -214,6 +216,7 @@ def test_daznbet_stream_finishes_one_poll_to_release_shared_host_lock():
         def __init__(self): self.responses = [
             json.dumps({"rid": "gobet-session", "code": 0, "data": {"sid": "test"}}),
             json.dumps(dict(payload, rid="gobet-soccer-promoted", code=0)),
+            json.dumps(dict(payload, rid="gobet-soccer-live", code=0)),
         ]
         async def __aenter__(self): return self
         async def __aexit__(self, *args): return None
@@ -233,6 +236,72 @@ def test_daznbet_stream_finishes_one_poll_to_release_shared_host_lock():
 
     asyncio.run(run())
 
+
+def test_daznbet_accepts_live_game_with_past_kickoff():
+    payload = make_dazn_response()
+    region = payload["data"]["data"]["region"]["2570001"]
+    competition = region["competition"]["538"]
+    game = competition["game"]["31605766"]
+    game["is_live"] = 1
+    game["start_ts"] = int((NOW - timedelta(minutes=25)).timestamp())
+    quotes = parse_daznbet_game(region, competition, game, NOW)
+    assert {q.outcome for q in quotes} == {"home", "draw", "away"}
+    assert all(q.url.endswith("/Soccer/England/538/31605766") for q in quotes)
+
+
+def test_daznbet_rejects_stale_live_and_missing_prices():
+    payload = make_dazn_response()
+    region = payload["data"]["data"]["region"]["2570001"]
+    competition = region["competition"]["538"]
+    game = competition["game"]["31605766"]
+    game["is_live"] = 1
+    game["start_ts"] = int((NOW - timedelta(hours=7)).timestamp())
+    assert parse_daznbet_game(region, competition, game, NOW) == []
+    game["start_ts"] = int((NOW - timedelta(minutes=5)).timestamp())
+    del game["market"]["2569721112"]["event"]["2"]
+    assert parse_daznbet_game(region, competition, game, NOW) == []
+
+
+def test_daznbet_live_board_gets_quota_before_prematch():
+    live_payload = make_dazn_response()
+    live_region = live_payload["data"]["data"]["region"]["2570001"]
+    live_game = live_region["competition"]["538"]["game"]["31605766"]
+    live_game["is_live"] = 1
+    # fetch_batches guards against the wall clock, not the test fixture time.
+    live_game["start_ts"] = int((datetime.now(UTC) - timedelta(minutes=10)).timestamp())
+    prematch_payload = make_dazn_response()
+    # Same event ids would collapse; give the prematch board its own event.
+    prematch_region = prematch_payload["data"]["data"]["region"]["2570001"]
+    prematch_comp = prematch_region["competition"]["538"]
+    old_game = prematch_comp["game"]["31605766"]
+    old_game["id"] = 99999999
+    old_game["start_ts"] = int(datetime(2027, 1, 1, 20, 15, tzinfo=UTC).timestamp())
+
+    class Socket:
+        def __init__(self): self.responses = [
+            json.dumps({"rid": "gobet-session", "code": 0, "data": {"sid": "test"}}),
+            json.dumps(dict(prematch_payload, rid="gobet-soccer-promoted", code=0)),
+            json.dumps(dict(live_payload, rid="gobet-soccer-live", code=0)),
+        ]
+        async def __aenter__(self): return self
+        async def __aexit__(self, *args): return None
+        async def send(self, raw): pass
+        async def recv(self): return self.responses.pop(0)
+
+    def handler(request):
+        return httpx.Response(200, text="User-agent: *\nAllow: /\n")
+
+    async def run():
+        source = DAZNBetSource(
+            Settings(daznbet_enabled=True, daznbet_max_events=1),
+            transport=httpx.MockTransport(handler), connection_factory=lambda *args, **kwargs: Socket(),
+        )
+        batches = [batch async for batch in source.fetch_batches()]
+        quotes = [quote for batch in batches for quote in batch.quotes]
+        assert len(quotes) == 3
+        assert {quote.source_event_id for quote in quotes} == {"31605766"}
+
+    asyncio.run(run())
 
 def test_vbet_uses_brand_specific_source_and_event_url():
     payload = make_dazn_response()

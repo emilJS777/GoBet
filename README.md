@@ -153,6 +153,7 @@ Content-Type: application/json
 
 - `GET /api/v1/health` — состояние, stream version, processing metrics;
 - `GET /api/v1/opportunities` — банк, ROI, TTL, sport/bookmaker/market filters;
+- `GET /api/v1/express-picks` — подбор N матчей Vbet (live/prematch) под экспресс: итоговый коэффициент, вероятность без маржи, EV и ссылка на каждую игру;
 - `GET /api/v1/events`, `GET /api/v1/bookmakers`;
 - `GET /api/v1/bookmakers/catalog` — динамический provider registry;
 - `POST /api/v1/refresh`, `POST /api/v1/refresh/{source}`;
@@ -160,6 +161,21 @@ Content-Type: application/json
 - `POST /api/v1/sources/{source}/quotes:incremental` — realtime update;
 - `WS /api/v1/stream` — `opportunities_changed`, heartbeat, resync;
 - `/docs` — OpenAPI.
+
+## Подбор экспрессов («Подбор экспресса»)
+
+Вторая страница UI (`/#/express`) собирает экспресс из «нормальных» матчей линии Vbet:
+
+- пользователь задаёт количество матчей, диапазон коэффициентов (например, 5 игр по ~1.10), live/прематч, спорт и рынок;
+- нога допускается только при **полном** наборе исходов mainstream-рынка и марже книги ниже порога (`max_overround`, по умолчанию 1.15) — защитные и экзотические линии отсеиваются;
+- вероятность каждой ноги нормализуется внутри полного набора исходов (маржа букмекера исключена), а вероятность экспресса — произведение независимых ног; дополнительно показываются implied-вероятность и EV;
+- каждая нога содержит ссылку на матч на сайте букмекера.
+
+Коллектор Vbet/DAZN Bet дополнительно запрашивает live-доски Swarm (`is_live=1`); live-квота выбирается первой, сбой live-запроса не трогает прематч-снимок.
+
+```bash
+curl 'https://gobet.app.struk.ai/api/v1/express-picks?bookmaker=Vbet&status=any&count=5&odds_min=1.05&odds_max=1.20'
+```
 
 ## Производительность и ограничения
 
